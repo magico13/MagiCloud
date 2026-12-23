@@ -139,11 +139,14 @@ Chatting with user {0} (id={1}), Chat Start Time: {2}.
             var serialized = JsonSerializer.Serialize(fileContext);
             var deserialized = JsonSerializer.Deserialize<ElasticFileInfo>(serialized);
 
-            deserialized.Hash = null;
-            deserialized.Name = deserialized.GetFileName();
+            if (deserialized is not null)
+            {
+                deserialized.Hash = null;
+                deserialized.Name = deserialized.GetFileName();
 
-            var serializedContext = JsonSerializer.Serialize(deserialized);
-            additionalContext += "The file context is: " + serializedContext ?? "null";
+                var serializedContext = JsonSerializer.Serialize(deserialized);
+                additionalContext += "The file context is: " + serializedContext;
+            }
         }
 
         var finalSystemMessage = string.Format(

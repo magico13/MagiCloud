@@ -11,7 +11,8 @@ public class ImageExtractor(ILogger<ImageExtractor> logger, IOcrEngine ocrEngine
     private readonly static char[] separator = ['\n'];
 
     public bool IsValidForContentType(string contentType)
-        => contentType?.StartsWith("image/") == true;
+        => !string.IsNullOrEmpty(contentType)
+            && contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
 
     public bool UsesOCR => true;
     public bool UsesAudioTranscription => false;

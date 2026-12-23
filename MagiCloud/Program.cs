@@ -23,9 +23,9 @@ using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.Elasticsearch;
 using System;
+using System.IO;
 
 var builder = WebApplication.CreateBuilder(args);
-var applicationCancellationTokenSource = new System.Threading.CancellationTokenSource();
 
 // Add services to the container.
 
@@ -35,33 +35,39 @@ builder.Services.Configure<GeneralSettings>(builder.Configuration.GetSection(nam
 builder.Services.Configure<ElasticSettings>(builder.Configuration.GetSection(nameof(ElasticSettings)));
 builder.Services.Configure<ExtractionSettings>(builder.Configuration.GetSection(nameof(ExtractionSettings)));
 
-var assistantSettings = builder.Configuration.GetSection(nameof(AssistantSettings)).Get<AssistantSettings>();
-var generalSettings = builder.Configuration.GetSection(nameof(GeneralSettings)).Get<GeneralSettings>();
-var elasticSettings = builder.Configuration.GetSection(nameof(ElasticSettings)).Get<ElasticSettings>();
+var assistantSettings = builder.Configuration.GetSection(nameof(AssistantSettings)).Get<AssistantSettings>() ?? new();
+var generalSettings = builder.Configuration.GetSection(nameof(GeneralSettings)).Get<GeneralSettings>() ?? new();
+var elasticSettings = builder.Configuration.GetSection(nameof(ElasticSettings)).Get<ElasticSettings>() ?? new();
 
-// Log to Elasticsearch
-Log.Logger = new LoggerConfiguration()
-    .Enrich.FromLogContext()
-    .WriteTo.Elasticsearch(new ElasticsearchSinkOptions(new Uri(elasticSettings.Url))
-    {
-        AutoRegisterTemplate = true,
-        NumberOfReplicas = 1,
-        NumberOfShards = 1,
-        IndexFormat = "magicloud-logs-{0:yyyy.MM.dd}",
-        ModifyConnectionSettings = x =>
+// Log to Elasticsearch when configured, otherwise fall back to console/debug only
+var loggerConfiguration = new LoggerConfiguration()
+    .Enrich.FromLogContext();
+if (!string.IsNullOrWhiteSpace(elasticSettings.Url)
+    && Uri.TryCreate(elasticSettings.Url, UriKind.Absolute, out var elasticUri))
+{
+    loggerConfiguration = loggerConfiguration
+        .WriteTo.Elasticsearch(new ElasticsearchSinkOptions(elasticUri)
         {
-            if (!string.IsNullOrWhiteSpace(elasticSettings.ApiKey))
+            AutoRegisterTemplate = true,
+            NumberOfReplicas = 1,
+            NumberOfShards = 1,
+            IndexFormat = "magicloud-logs-{0:yyyy.MM.dd}",
+            ModifyConnectionSettings = x =>
             {
-                x.ApiKeyAuthentication(elasticSettings.ApiKeyId, elasticSettings.ApiKey);
-            }
-            if (!string.IsNullOrWhiteSpace(elasticSettings.Thumbprint))
-            {
-                x.ServerCertificateValidationCallback((caller, cert, chain, errors)
-                    => string.Equals(cert.GetCertHashString(), elasticSettings.Thumbprint, StringComparison.OrdinalIgnoreCase));
-            }
-            return x;
-        },
-    })
+                if (!string.IsNullOrWhiteSpace(elasticSettings.ApiKey))
+                {
+                    x.ApiKeyAuthentication(elasticSettings.ApiKeyId, elasticSettings.ApiKey);
+                }
+                if (!string.IsNullOrWhiteSpace(elasticSettings.Thumbprint))
+                {
+                    x.ServerCertificateValidationCallback((caller, cert, chain, errors)
+                        => string.Equals(cert.GetCertHashString(), elasticSettings.Thumbprint, StringComparison.OrdinalIgnoreCase));
+                }
+                return x;
+            },
+        });
+}
+Log.Logger = loggerConfiguration
     .WriteTo.Console()
     .WriteTo.Debug()
     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
@@ -106,7 +112,7 @@ builder.Services.AddSingleton<IHashService, HashService>();
 builder.Services.AddSingleton<FileStorageService>();
 builder.Services.AddHttpClient();
 
-builder.Services.AddTransient<IMessageQueueService<string>, InMemoryMessageQueueService<string>>();
+builder.Services.AddSingleton<IMessageQueueService<string>, InMemoryMessageQueueService<string>>();
 
 if (!string.IsNullOrWhiteSpace(generalSettings.SendGridKey))
 {
@@ -123,7 +129,6 @@ if (!string.IsNullOrWhiteSpace(assistantSettings.OpenAIKey))
     });
     builder.Services.AddScoped<IChatCompletionService, ChatGPTCompletionService>();
 }
-;
 
 // Add text extraction abilities
 builder.Services.AddSingleton<ExtractionHelper>();
@@ -135,6 +140,14 @@ builder.Services.AddSingleton<ChatAssistantCommandHandler>();
 
 
 var app = builder.Build();
+
+// Ensure the directory for the SQLite database exists; otherwise the
+// first migration fails with "unable to open database file" on a fresh clone.
+var sqliteDirectory = Path.GetDirectoryName(connectionString?.Split("Data Source=")[1]);
+if (!string.IsNullOrWhiteSpace(sqliteDirectory))
+{
+    Directory.CreateDirectory(sqliteDirectory);
+}
 
 // Run migration for the identity database
 // TODO: Not recommended way of doing this, but for our purposes is fine for now
@@ -173,4 +186,4 @@ app.MapFallbackToPage("/_Host");
 
 
 
-await app.RunAsync(applicationCancellationTokenSource.Token);
+await app.RunAsync();

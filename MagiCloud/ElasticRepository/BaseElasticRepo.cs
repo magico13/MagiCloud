@@ -23,6 +23,7 @@ public class BaseElasticRepo(
 
     protected readonly ElasticSettings _settings = options.Value;
     protected readonly ILogger _logger = logger;
+    private readonly object _setupLock = new();
 
     public void Setup()
     {
@@ -30,7 +31,24 @@ public class BaseElasticRepo(
         {
             return;
         }
-        var connectionSettings = new ConnectionSettings(new Uri(_settings.Url))
+        lock (_setupLock)
+        {
+            if (Client != null)
+            {
+                return;
+            }
+            SetupLocked();
+        }
+    }
+
+    private void SetupLocked()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.Url)
+            || !Uri.TryCreate(_settings.Url, UriKind.Absolute, out var url))
+        {
+            throw new InvalidOperationException("ElasticSettings:Url is not configured with a valid absolute URI.");
+        }
+        var connectionSettings = new ConnectionSettings(url)
             .DefaultMappingFor<ElasticFileInfo>(i => i
                 .IndexName(FILES_INDEX)
                 .IdProperty(p => p.Id)
@@ -39,7 +57,6 @@ public class BaseElasticRepo(
                 .IndexName(FOLDERS_INDEX)
                 .IdProperty(p => p.Id)
             )
-            .EnableDebugMode()
             .PrettyJson()
             .RequestTimeout(TimeSpan.FromMinutes(2));
 

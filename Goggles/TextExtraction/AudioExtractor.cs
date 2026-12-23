@@ -11,7 +11,9 @@ internal class AudioExtractor(ITranscriptionService transcriptionService, ILogge
     public bool UsesOCR => false;
     public bool UsesAudioTranscription => true;
     public bool IsValidForContentType(string contentType)
-        => contentType.StartsWith("audio") || contentType.StartsWith("video");
+        => !string.IsNullOrEmpty(contentType)
+            && (contentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
+                || contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase));
 
     public async Task<ExtractionResult> ExtractTextAsync(Stream stream, string filename, string contentType)
     {

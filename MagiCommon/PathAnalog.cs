@@ -35,6 +35,18 @@ namespace MagiCommon
         }
 
         public static string? GetExtension(string path)
-            => path.Split('.').LastOrDefault();
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return string.Empty;
+            }
+            var lastPeriodIndex = path.LastIndexOf('.');
+            // No dot, or a leading-dot filename like ".gitignore", means no extension.
+            if (lastPeriodIndex <= 0 || lastPeriodIndex == path.Length - 1)
+            {
+                return string.Empty;
+            }
+            return path[(lastPeriodIndex + 1)..];
+        }
     }
 }

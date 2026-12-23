@@ -39,7 +39,7 @@ public class FilesController : Controller
         try
         {
             var userId = User.GetUserId();
-            if (userId is null)
+            if (string.IsNullOrWhiteSpace(userId))
             { return Forbid(); }
             var docs = await _elastic.GetDocumentsAsync(userId, deleted);
             return Json(docs);
@@ -58,9 +58,9 @@ public class FilesController : Controller
     {
         try
         {
+            // Anonymous callers may only access public files; the repository
+            // access check enforces that, so pass the (possibly empty) user id through.
             var userId = User.GetUserId();
-            if (userId == null)
-            { return Forbid(); }
             var (result, file) = await _elastic.GetDocumentAsync(userId, id, includeText);
             if (result is FileAccessResult.FullAccess or FileAccessResult.ReadOnly)
             {
@@ -89,11 +89,13 @@ public class FilesController : Controller
         try
         {
             var userId = User.GetUserId();
-            if (userId == null)
-            { return Forbid(); }
+            if (string.IsNullOrWhiteSpace(userId) || file is null)
+            { return BadRequest(); }
             await _elastic.SetupIndicesAsync();
             var docId = await _elastic.IndexDocumentAsync(userId, file);
             var (_, doc) = await _elastic.GetDocumentAsync(userId, docId, false);
+            if (doc is null)
+            { return StatusCode(500); }
             doc.Id = docId;
             return Json(doc);
         }
@@ -112,10 +114,10 @@ public class FilesController : Controller
         try
         {
             var userId = User.GetUserId();
-            if (userId == null)
+            if (string.IsNullOrWhiteSpace(userId))
             { return Forbid(); }
             var (result, doc) = await _elastic.GetDocumentAsync(userId, id, false);
-            if (result == FileAccessResult.FullAccess)
+            if (result == FileAccessResult.FullAccess && doc is not null)
             {
                 // Mark file as deleted but don't permanently delete the file
                 if (!permanent)

@@ -19,7 +19,7 @@
         <div class="viewer-content">
             @if (this.FileInfo.MimeType?.StartsWith("image/") == true)
             {
-                <img src="@FileInfo.GetFileContentUri(true)" alt="@FileInfo.GetFileName()" class="viewer-image" />
+                <img src="@FileInfo.GetFileContentUri(false)" alt="@FileInfo.GetFileName()" class="viewer-image" />
             }
             else if (FileInfo.MimeType?.StartsWith("audio/") == true)
             {
@@ -113,6 +113,11 @@ else
             && info is not null && !info.IsDeleted)
         {
             FileInfo = info;
+            FileAccess = accessResult;
+        }
+        else
+        {
+            // Surface the failure instead of showing "Loading..." forever.
             FileAccess = accessResult;
         }
     }

@@ -223,7 +223,7 @@ public class ChatAssistantCommandHandler(
         // Limit text to N characters
         var segment = 0;
         var segmentStr = extractedArgs?.GetValueOrDefault("segment");
-        if (!string.IsNullOrWhiteSpace(segmentStr) && int.TryParse(segmentStr, out var segmentInt))
+        if (!string.IsNullOrWhiteSpace(segmentStr) && int.TryParse(segmentStr, out var segmentInt) && segmentInt >= 0)
         {
             segment = segmentInt;
         }
@@ -312,12 +312,12 @@ public class ChatAssistantCommandHandler(
         }
         var (access, doc) = await elasticManager.FileRepo.GetDocumentAsync(userId, docId, false);
 
-        if (access != FileAccessResult.FullAccess)
+        if (access != FileAccessResult.FullAccess || doc is null)
         {
             return new()
             {
-                ["doc_id"] = doc.Id,
-                ["message"] = $"Document not found or user does not have permission."
+                ["doc_id"] = docId,
+                ["message"] = "Document not found or user does not have permission."
             };
         }
 

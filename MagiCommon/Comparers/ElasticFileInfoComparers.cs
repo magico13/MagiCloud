@@ -12,7 +12,15 @@ namespace MagiCommon.Comparers.ElasticFileInfoComparers
             {
                 return 0;
             }
-            return string.Compare(x?.Name, y?.Name, StringComparison.OrdinalIgnoreCase);
+            if (x is null)
+            {
+                return -1;
+            }
+            if (y is null)
+            {
+                return 1;
+            }
+            return string.Compare(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -24,7 +32,15 @@ namespace MagiCommon.Comparers.ElasticFileInfoComparers
             {
                 return 0;
             }
-            return x?.Size.CompareTo(y?.Size) ?? 0;
+            if (x is null)
+            {
+                return -1;
+            }
+            if (y is null)
+            {
+                return 1;
+            }
+            return x.Size.CompareTo(y.Size);
         }
     }
 }

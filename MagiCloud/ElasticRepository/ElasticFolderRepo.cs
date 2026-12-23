@@ -117,11 +117,7 @@ public class ElasticFolderRepo : BaseElasticRepo, IElasticFolderRepo
             .Query(q =>
             {
                 var qc = q.Term(t => t.Field(f => f.IsDeleted).Value(false));
-                if (string.IsNullOrWhiteSpace(folderId))
-                {
-                    qc &= !q.Exists(p => p.Field(f => f.ParentId));
-                }
-                else
+                if (!string.IsNullOrWhiteSpace(folderId))
                 {
                     qc &= q.Term(t => t.Field(f => f.ParentId.Suffix("keyword")).Value(folderId));
                 }
@@ -137,6 +133,14 @@ public class ElasticFolderRepo : BaseElasticRepo, IElasticFolderRepo
                 source.Id = hit.Id;
                 list.Add(source);
             }
+            if (string.IsNullOrWhiteSpace(folderId))
+            {
+                // Root items have no parent. ParentId may be absent or stored
+                // as an empty string (ElasticObject default), and NEST drops
+                // empty-string term values, so filter in code instead.
+                list = list.Where(f => string.IsNullOrWhiteSpace(f.ParentId)).ToList();
+            }
+            _logger.LogInformation("GetFilesInFolderAsync({FolderId}) returned {Count} files.", folderId ?? "(root)", list.Count);
             return list;
         }
         _logger.LogError("Invalid GetFilesInFolderAsync call. {ServerError}", result.ServerError);
@@ -232,11 +236,7 @@ public class ElasticFolderRepo : BaseElasticRepo, IElasticFolderRepo
             .Query(q =>
             {
                 var qc = q.Term(t => t.Field(f => f.IsDeleted).Value(false));
-                if (string.IsNullOrWhiteSpace(folderId))
-                {
-                    qc &= !q.Exists(p => p.Field(f => f.ParentId));
-                }
-                else
+                if (!string.IsNullOrWhiteSpace(folderId))
                 {
                     qc &= q.Term(t => t.Field(f => f.ParentId.Suffix("keyword")).Value(folderId));
                 }
@@ -251,6 +251,11 @@ public class ElasticFolderRepo : BaseElasticRepo, IElasticFolderRepo
                 var source = hit.Source;
                 source.Id = hit.Id;
                 list.Add(source);
+            }
+            if (string.IsNullOrWhiteSpace(folderId))
+            {
+                // Root items have no parent; see GetFilesInFolderAsync.
+                list = list.Where(f => string.IsNullOrWhiteSpace(f.ParentId)).ToList();
             }
             return list;
         }

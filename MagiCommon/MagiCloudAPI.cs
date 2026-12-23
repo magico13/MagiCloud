@@ -34,7 +34,7 @@ namespace MagiCommon
 
         public async Task<List<SearchResult>> SearchAsync(string query)
         {
-            var url = $"api/search?query={query}";
+            var url = $"api/search?query={Uri.EscapeDataString(query)}";
             return await client.GetFromJsonAsync<List<SearchResult>>(url) ?? [];
         }
 
@@ -45,41 +45,21 @@ namespace MagiCommon
             var returnedInfo = await response.Content.ReadFromJsonAsync<ElasticFileInfo>() ?? throw new Exception("Failed to get file info after upload.");
             if (string.IsNullOrWhiteSpace(returnedInfo?.Hash) || fileInfo.Hash != returnedInfo.Hash)
             {
-                // if file is less than the chunk size, upload it all at once
-                var fileSize = fileStream.Length;
-                var chunkSize = Constants.UPLOAD_CHUNK_SIZE;
-                var chunks = fileSize / chunkSize + 1;
-                if (chunks == 1)
+                // Upload the whole file in one request. The chunked
+                // PutFilePart endpoint was removed server-side, so the
+                // previous chunked path always failed for files larger
+                // than one chunk.
+                if (fileStream.CanSeek)
                 {
-                    var content = new MultipartFormDataContent
-                    {
-                        { new StreamContent(fileStream), "file", $"{returnedInfo!.Name}.{returnedInfo.Extension}" }
-                    };
-
-                    response = await client.PutAsync("api/filecontent/" + returnedInfo.Id, content);
-                    response.EnsureSuccessStatusCode();
+                    fileStream.Position = 0;
                 }
-                else
+                var content = new MultipartFormDataContent
                 {
-                    // If > chunksize upload in parts of chunksize each
-                    for (var i = 0; i < chunks; i++)
-                    {
-                        var final = i + 1 == chunks;
+                    { new StreamContent(fileStream), "file", $"{returnedInfo!.Name}.{returnedInfo.Extension}" }
+                };
 
-                        using var partialStream = new MemoryStream(chunkSize);
-                        var buffer = new byte[chunkSize];
-                        var actual = await fileStream.ReadAsync(buffer.AsMemory(0, chunkSize));
-                        var content = new MultipartFormDataContent
-                            {
-                                { new ByteArrayContent(buffer, 0, actual), "file", $"{returnedInfo!.Name}.{returnedInfo.Extension}" }
-                            };
-
-
-                        response = await client.PutAsync($"api/filecontent/{returnedInfo.Id}/{i}?final={final}", content);
-                        response.EnsureSuccessStatusCode();
-                    }
-                }
-
+                response = await client.PutAsync("api/filecontent/" + returnedInfo.Id, content);
+                response.EnsureSuccessStatusCode();
             }
 
             return await GetFileInfoAsync(returnedInfo!.Id);

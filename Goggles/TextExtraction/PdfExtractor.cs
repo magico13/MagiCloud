@@ -28,7 +28,7 @@ public class PdfExtractor(ILogger<PdfExtractor> logger) : ITextExtractor
                     foreach (var page in pdf.GetPages())
                     {
                         var text = ContentOrderTextExtractor.GetText(page);
-                        builder.Append(text);
+                        builder.AppendLine(text);
                     }
                 }
                 return new ExtractionResult(builder.ToString(), contentType, null);

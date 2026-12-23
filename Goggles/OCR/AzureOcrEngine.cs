@@ -35,11 +35,20 @@ internal class AzureOcrEngine : IOcrEngine
 
         var endpoint = $"{_azureConfig.VisionEndpoint}/computervision/imageanalysis:analyze?api-version=2024-02-01&model-version=latest&features=read,caption";
 
-        _httpClient.DefaultRequestHeaders.Add("Ocp-Apim-Subscription-Key", _azureConfig.SubscriptionKey);
-
         var httpContent = new StreamContent(stream);
-        httpContent.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
-        var response = await _httpClient.PostAsync(endpoint, httpContent);
+        if (!string.IsNullOrWhiteSpace(contentType))
+        {
+            httpContent.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
+        }
+        // Send the subscription key per-request: adding it to the shared
+        // HttpClient's default headers accumulates duplicate headers on
+        // every call.
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = httpContent
+        };
+        request.Headers.Add("Ocp-Apim-Subscription-Key", _azureConfig.SubscriptionKey);
+        var response = await _httpClient.SendAsync(request);
         response.EnsureSuccessStatusCode();
         var ocrResponse = await response.Content.ReadFromJsonAsync<AzureOcrResponse>();
         return new OcrResult(ocrResponse?.ReadResult?.Text, ocrResponse?.CaptionResult?.Text);

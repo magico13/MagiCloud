@@ -32,10 +32,12 @@ public class FileStorageService
     public async Task<FileAccessResult> StoreFile(string userId, string docId, Stream stream)
     {
         var (result, doc) = await Elastic.GetDocumentAsync(userId, docId, true);
+        if (result != FileAccessResult.FullAccess || doc is null)
+        {
+            return result;
+        }
         doc.Id = docId;
-        return result != FileAccessResult.FullAccess
-            ? result
-            : await StoreFile(userId, doc, stream);
+        return await StoreFile(userId, doc, stream);
     }
 
     public async Task<FileAccessResult> StoreFile(string userId, ElasticFileInfo fileInfo, Stream stream)
@@ -78,7 +80,6 @@ public class FileStorageService
         var oldHash = doc.Hash;
         var hashesChanged = hash != oldHash;
         doc.Hash = hash;
-        doc.MimeType = doc.MimeType;
         doc.Size = stream.Length;
         Logger.LogInformation("Hashed file. New: {NewHash} Old: {Hash}", hash, oldHash);
         if (hashesChanged)

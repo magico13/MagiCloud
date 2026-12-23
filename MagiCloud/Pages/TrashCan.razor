@@ -138,7 +138,18 @@ else
 
     private async Task EmptyTrash()
     {
-        foreach (var obj in new List<ElasticObject>(files) ?? new())
+        if (files is null)
+        {
+            return;
+        }
+        // Delete files before folders: a folder cannot be permanently
+        // deleted while it still has children.
+        foreach (var obj in files.Where(f => f is not ElasticFolder).ToList())
+        {
+            await DeleteObject(obj);
+            files.Remove(obj);
+        }
+        foreach (var obj in files.Where(f => f is ElasticFolder).ToList())
         {
             await DeleteObject(obj);
             files.Remove(obj);

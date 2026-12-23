@@ -28,12 +28,17 @@ public class StatusController : ControllerBase
         // check if this API can handle the provided content type
         var supported = true;
         // if it's an image but OCR isn't enabled, we don't support it
-        if (contentType.StartsWith("image/") && !_lens.SupportsOCR)
+        if (!string.IsNullOrWhiteSpace(contentType)
+            && contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            && !_lens.SupportsOCR)
         {
             supported = false;
         }
         // if it's audio or video but audio transcription isn't enabled, we don't support it
-        if ((contentType.StartsWith("audio/") || contentType.StartsWith("video/")) && !_lens.SupportsAudioTranscription)
+        if (!string.IsNullOrWhiteSpace(contentType)
+            && (contentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
+                || contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase))
+            && !_lens.SupportsAudioTranscription)
         {
             supported = false;
         }

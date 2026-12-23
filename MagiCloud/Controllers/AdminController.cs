@@ -1,7 +1,9 @@
 ﻿using MagiCloud.Services;
+using MagiCommon.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -32,26 +34,32 @@ public class AdminController : ControllerBase
     {
         // run text extraction on all docs that are missing text
         // if force is true then do it for docs that already have text as well
-        var userId = User.Identity.Name;
-        var docList = await Elastic.GetDocumentsAsync(userId, false); //TODO: Do it for all docs, not just ours
+        var userId = User.GetUserId();
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Forbid();
+        }
+        var docList = await Elastic.GetDocumentsAsync(userId, false);
         var filteredList = docList;
         if (!string.IsNullOrWhiteSpace(mimeTypes))
         {
-            var split = mimeTypes.Split(';');
-            filteredList = docList.FindAll(f => split.Contains(f.MimeType));
+            var split = mimeTypes.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            filteredList = docList.FindAll(f => split.Contains(f.MimeType, StringComparer.OrdinalIgnoreCase));
         }
         Logger.LogInformation(
             "Performing text extraction on up to {Count} documents. Force is {Flag}",
             filteredList.Count,
             force);
 
-        filteredList.ForEach(doc =>
+        foreach (var doc in filteredList)
         {
-            if (force || string.IsNullOrWhiteSpace(doc.Text))
+            // GetDocumentsAsync excludes the text field, so check the
+            // document itself to see whether extraction is needed.
+            if (force || string.IsNullOrWhiteSpace((await Elastic.GetDocumentByIdAsync(doc.Id, true))?.Text))
             {
                 ExtractionQueue.AddFileToQueue(doc.Id);
             }
-        });
+        }
 
         return Ok(filteredList.Count);
     }

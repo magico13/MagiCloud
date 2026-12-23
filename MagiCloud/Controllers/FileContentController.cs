@@ -145,9 +145,9 @@ public class FileContentController : ControllerBase
         {
             //get the file info from the db, upload the file data, update the info in the db
             var userId = User.GetUserId();
-            if (userId == null)
+            if (string.IsNullOrWhiteSpace(userId))
             { return Forbid(); }
-            if (file is null || file.Length < 0)
+            if (file is null)
             {
                 return BadRequest();
             }

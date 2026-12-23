@@ -32,11 +32,15 @@ public static class ServiceCollectionExtensions
         }
 
         // Audio Transcriber(s)
-        services.AddHttpClient<ITranscriptionService, WhisperTranscriptionService>(c =>
+        var whisperUrl = config.WhisperTranscriptionConfiguration?.Url;
+        if (!string.IsNullOrWhiteSpace(whisperUrl) && Uri.TryCreate(whisperUrl, UriKind.Absolute, out var whisperBaseAddress))
         {
-            c.Timeout = TimeSpan.FromMinutes(30);
-            c.BaseAddress = new Uri(config.WhisperTranscriptionConfiguration.Url);
-        });
+            services.AddHttpClient<ITranscriptionService, WhisperTranscriptionService>(c =>
+            {
+                c.Timeout = TimeSpan.FromMinutes(30);
+                c.BaseAddress = whisperBaseAddress;
+            });
+        }
 
         // Text extractors
         services.AddSingleton<ITextExtractor, PlainTextExtractor>();

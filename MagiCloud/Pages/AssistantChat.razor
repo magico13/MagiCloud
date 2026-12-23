@@ -48,10 +48,13 @@ else
                     
                     if (!string.IsNullOrEmpty(textContent))
                     {
-                        var displayText = isUserMessage ? textContent : Markdown.ToHtml(textContent, MarkdownPipeline);
+                        // User messages are rendered as plain text; escape them
+                        // before injecting into MarkupString. Assistant output
+                        // goes through Markdig with raw HTML disabled.
+                        var displayText = isUserMessage ? System.Net.WebUtility.HtmlEncode(textContent) : Markdown.ToHtml(textContent, MarkdownPipeline);
                         var alignment = isUserMessage ? TextAlignment.End : TextAlignment.Start;
                         var role = isUserMessage ? "User" : "Assistant";
-                        
+
                         <Paragraph TextAlignment="@alignment">@((MarkupString)$"<b>{role}</b>: {displayText}")</Paragraph>
                     }
                 }
@@ -109,7 +112,7 @@ else
     private string ForbiddenMessage { get; set; }
     private ResponseResult LastResponse { get; set; }
 
-    private MarkdownPipeline MarkdownPipeline { get; set; } = new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
+    private MarkdownPipeline MarkdownPipeline { get; set; } = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
 
     [Parameter] 
     public string Id { get; set; }

@@ -14,19 +14,13 @@ public class InMemoryMessageQueueService<T> : IMessageQueueService<T>
 
     public Message<T> PopMessage()
     {
-        while (_queue.TryPeek(out var message))
-        {
-            if (message.VisibilityTimeout.HasValue
+        if (_queue.TryPeek(out var message)
+            && !(message.VisibilityTimeout.HasValue
                 && message.VisibilityTimeout.Value > DateTimeOffset.Now)
-            {
-                continue;
-            }
-
-            if (_queue.TryDequeue(out var dequeuedMessage))
-            {
-                dequeuedMessage.RetryCount++;
-                return dequeuedMessage;
-            }
+            && _queue.TryDequeue(out var dequeuedMessage))
+        {
+            dequeuedMessage.RetryCount++;
+            return dequeuedMessage;
         }
 
         return null;
@@ -34,14 +28,10 @@ public class InMemoryMessageQueueService<T> : IMessageQueueService<T>
 
     public Message<T> PeekMessage()
     {
-        while (_queue.TryPeek(out var message))
+        if (_queue.TryPeek(out var message)
+            && !(message.VisibilityTimeout.HasValue
+                && message.VisibilityTimeout.Value > DateTimeOffset.Now))
         {
-            if (message.VisibilityTimeout.HasValue
-                && message.VisibilityTimeout.Value > DateTimeOffset.Now)
-            {
-                continue;
-            }
-
             return message;
         }
 

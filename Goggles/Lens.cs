@@ -40,6 +40,11 @@ public class Lens(
                 && (Config.EnableOCR || !extractor.UsesOCR)
                 && (Config.EnableAudioTranscription || !extractor.UsesAudioTranscription))
             {
+                // Extractors consume the stream, so rewind before each attempt
+                if (stream.CanSeek)
+                {
+                    stream.Position = 0;
+                }
                 var result = await ExtractViaExtractor(extractor, stream, filename, contentType);
                 if (!string.IsNullOrWhiteSpace(result.Text) || !string.IsNullOrWhiteSpace(result.Description))
                 {
@@ -57,6 +62,10 @@ public class Lens(
         var plainTextExtractor = extractors.FirstOrDefault(ext => ext is PlainTextExtractor);
         if (plainTextExtractor is not null)
         {
+            if (stream.CanSeek)
+            {
+                stream.Position = 0;
+            }
             var plainTextResult = await ExtractViaExtractor(plainTextExtractor, stream, filename, contentType);
             // Two null chars in a row means it's probably a binary file and we don't want to return that string
             return string.IsNullOrWhiteSpace(plainTextResult.Text) || plainTextResult.Text.Contains("\0\0") ? new(null, contentType, null) : plainTextResult;

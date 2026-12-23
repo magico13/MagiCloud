@@ -42,20 +42,20 @@ public class ExtractionHelper
     public async Task<(string text, string contentType)> ExtractTextAsync(Stream stream, string filename, string contentType)
     {
         // Call the Goggles API to extract text from the file
-        var content = new MultipartFormDataContent
+        if (string.IsNullOrEmpty(contentType))
         {
-            { new StreamContent(stream), "file", filename }
-        };
+            contentType = "application/octet-stream";
+        }
 
         // loop through the extractors and see if any of them can handle this content type
-        foreach (var uri in _settings.Value.GogglesAPIEndpoints)
+        foreach (var uri in _settings.Value.GogglesAPIEndpoints ?? [])
         {
-            var baseUri = new Uri(uri);
-            if (string.IsNullOrEmpty(contentType))
+            if (!Uri.TryCreate(uri, UriKind.Absolute, out var baseUri))
             {
-                contentType = "application/octet-stream";
+                _logger.LogWarning("Skipping invalid Goggles API endpoint '{Uri}'.", uri);
+                continue;
             }
-            var statusUri = new Uri(baseUri, $"api/status/support?contentType={contentType}");
+            var statusUri = new Uri(baseUri, $"api/status/support?contentType={Uri.EscapeDataString(contentType)}");
             HttpResponseMessage statusResponse = null;
             try
             {
@@ -73,9 +73,20 @@ public class ExtractionHelper
                     // check if the extractor supports this content type
                     var status = await statusResponse.Content.ReadFromJsonAsync<Dictionary<string, bool>>();
 
-                    if (status.TryGetValue("supported", out var supported) && supported as bool? is true)
+                    if (status is not null && status.TryGetValue("supported", out var supported) && supported)
                     {
                         // if the extractor supports this content type, then call the API to extract the text
+                        // Build a fresh multipart body for each endpoint: a consumed
+                        // StreamContent cannot be posted twice, and the stream needs
+                        // rewinding between attempts.
+                        if (stream.CanSeek)
+                        {
+                            stream.Position = 0;
+                        }
+                        var content = new MultipartFormDataContent
+                        {
+                            { new StreamContent(stream), "file", filename }
+                        };
                         var extractUri = new Uri(baseUri, "api/extract/text");
                         var response = await _generalClient.PostAsync(extractUri, content);
                         if (response.IsSuccessStatusCode)
@@ -124,6 +135,10 @@ public class ExtractionHelper
         if (!string.IsNullOrWhiteSpace(doc.Text))
         {
             return (false, doc.Text, doc.MimeType);
+        }
+        if (!_dataManager.FileExists(doc.Id))
+        {
+            return (false, null, doc.MimeType);
         }
         using var fileStream = _dataManager.GetFile(doc.Id);
         var (text, contentType) = await ExtractTextAsync(fileStream, doc.GetFileName(), doc.MimeType);

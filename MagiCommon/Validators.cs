@@ -36,7 +36,7 @@ namespace MagiCommon
 
             var invalidChars = Path.GetInvalidPathChars().ToList();
             invalidChars.AddRange(new List<char>() { '<', '>', ':', '"', '|', '?', '*', '\\' });
-            invalidChars.Remove('/'); // allow /
+            invalidChars.RemoveAll(c => c == '/'); // allow /
             return filePath.IndexOfAny(invalidChars.ToArray()) < 0; // -1 means not found
         }
     }

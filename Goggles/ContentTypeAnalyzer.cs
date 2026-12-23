@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.StaticFiles;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -7,6 +8,9 @@ namespace Goggles;
 internal class ContentTypeAnalyzer
 {
     private readonly static FileExtensionContentTypeProvider _extensionTypeProvider = new();
+
+    private static readonly string[] PreferredExtensions =
+        ["txt", "html", "js", "jpg", "jpeg", "json", "csv", "xml", "png", "gif", "pdf"];
 
     internal static Dictionary<string, string> CustomExtensionMapping { get; } = new Dictionary<string, string>
     {
@@ -57,16 +61,30 @@ internal class ContentTypeAnalyzer
         {
             return string.Empty;
         }
-        var customMappedExt = CustomExtensionMapping
-            .FirstOrDefault(x => string.Equals(x.Value, contentType, System.StringComparison.OrdinalIgnoreCase)).Key;
-
-        if (!string.IsNullOrWhiteSpace(customMappedExt))
+        // Check the built-in mappings first: the custom mapping contains
+        // several extensions for the same content type (e.g. text/plain),
+        // and returning the first custom match would give wrong extensions
+        // like "ini" instead of "txt". Several built-in extensions also
+        // share a content type (e.g. .asm and .txt), so prefer the most
+        // common ones.
+        var matches = _extensionTypeProvider.Mappings
+            .Where(x => string.Equals(x.Value, contentType, System.StringComparison.OrdinalIgnoreCase))
+            .Select(x => x.Key.TrimStart('.'))
+            .ToList();
+        if (matches.Count > 0)
         {
-            return customMappedExt;
+            foreach (var preferred in PreferredExtensions)
+            {
+                if (matches.Contains(preferred, StringComparer.OrdinalIgnoreCase))
+                {
+                    return preferred;
+                }
+            }
+            return matches[0];
         }
 
-        var extension = _extensionTypeProvider.Mappings
+        var customMappedExt = CustomExtensionMapping
             .FirstOrDefault(x => string.Equals(x.Value, contentType, System.StringComparison.OrdinalIgnoreCase)).Key;
-        return extension?.TrimStart('.') ?? string.Empty;
+        return customMappedExt ?? string.Empty;
     }
 }

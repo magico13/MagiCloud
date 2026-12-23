@@ -15,6 +15,10 @@ public class ExtractController(ILens lens) : ControllerBase
     [RequestFormLimits(ValueLengthLimit = MaxFileSize, MultipartBodyLengthLimit = MaxFileSize)]
     public async Task<IActionResult> PostAsync(IFormFile file)
     {
+        if (file is null)
+        {
+            return BadRequest("No file was provided.");
+        }
         using var fileStream = file.OpenReadStream();
         var contentType = string.IsNullOrWhiteSpace(file.ContentType)
             || file.ContentType == "application/octet-stream"

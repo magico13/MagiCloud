@@ -187,7 +187,7 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        base.OnAfterRender(firstRender);
+        await base.OnAfterRenderAsync(firstRender);
         if (firstRender)
         {
             var authState = await AuthenticationStateTask;
@@ -295,7 +295,8 @@ else
         {
             return;
         }
-        backing.Name = saved.OldItem.Name;
+        // NewItem holds the edited values; OldItem is the pre-edit row.
+        backing.Name = saved.NewItem.Name;
         Logger.LogInformation("Updating object {Name} ({Id})", backing.Name, backing.Id);
 
         if (backing is ElasticFileInfo fileInfo)

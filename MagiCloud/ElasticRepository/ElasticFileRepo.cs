@@ -86,6 +86,10 @@ public class ElasticFileRepo(
         }
         ThrowIfInvalid(result);
         var source = result.Source;
+        if (source is null)
+        {
+            return (FileAccessResult.NotFound, null);
+        }
         source.Id = result.Id;
         var accessLevel = DetermineAccessForUser(userId, source);
         return accessLevel switch
@@ -111,6 +115,10 @@ public class ElasticFileRepo(
         }
         ThrowIfInvalid(result);
         var source = result.Source;
+        if (source is null)
+        {
+            return null;
+        }
         source.Id = result.Id;
         return source;
     }
@@ -375,6 +383,8 @@ public class ElasticFileRepo(
         newFile.Size = existingFile?.Size ?? 0;
         newFile.MimeType = existingFile?.MimeType;
         newFile.Text ??= existingFile?.Text;
-        newFile.ParentId = existingFile?.ParentId;
+        // ParentId is deliberately not copied: the caller sets the desired
+        // parent (e.g. when moving a file), and copying the old value here
+        // would silently undo the move.
     }
 }

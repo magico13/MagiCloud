@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -11,9 +12,10 @@ public class PlainTextExtractor : ITextExtractor
         {
             return false;
         }
-        return contentType.StartsWith("text/")
-            || contentType.StartsWith("message/")
-            || contentType == "application/json";
+        return contentType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+            || contentType.StartsWith("message/", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(contentType, "application/json", StringComparison.OrdinalIgnoreCase)
+            || contentType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
     }
 
     public bool UsesOCR => false;
@@ -23,7 +25,7 @@ public class PlainTextExtractor : ITextExtractor
     {
         // Plain text, so we just extract the content as-is
         // Maybe filter out extra whitespace?
-        var streamReader = new StreamReader(stream);
+        using var streamReader = new StreamReader(stream);
         var text = await streamReader.ReadToEndAsync();
         return new(text, contentType, null);
     }

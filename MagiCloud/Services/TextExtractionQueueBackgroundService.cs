@@ -38,6 +38,11 @@ public class TextExtractionQueueBackgroundService(
             if (!string.IsNullOrEmpty(text))
             {
                 var fileInfo = await elasticManager.GetDocumentByIdAsync(fileId, false);
+                if (fileInfo is null)
+                {
+                    logger.LogWarning("Document {FileId} no longer exists; skipping text update.", fileId);
+                    return;
+                }
                 fileInfo.Text = text;
                 fileInfo.MimeType = contentType;
                 await elasticManager.UpdateFileAttributesAsync(fileInfo);
@@ -46,17 +51,16 @@ public class TextExtractionQueueBackgroundService(
         }
         catch (Exception ex)
         {
-            if (message.RetryCount >= DefaultMaxAttempts)
-            {
-                //throw new Exception($"Failed to process message after {DefaultMaxAttempts} attempts", ex);
-                // Rather than throwing an exception, we just let the message go away
-                logger.LogError("Messaged reach max attempts of {MaxAttempts}: {FileId}", DefaultMaxAttempts, fileId);
-            }
-
-            // Log error and retry
+            // Log error and retry, but drop the message once attempts are exhausted
             logger.LogError(ex, "Error processing file {FileId}: {Message}", fileId, ex.Message);
-
-            extractionQueueWrapper.AddMessage(message);
+            if (message.RetryCount < DefaultMaxAttempts)
+            {
+                extractionQueueWrapper.AddMessage(message);
+            }
+            else
+            {
+                logger.LogError("Message reached max attempts of {MaxAttempts}: {FileId}", DefaultMaxAttempts, fileId);
+            }
         }
     }
 
