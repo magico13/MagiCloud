@@ -68,7 +68,7 @@ public class StorageRepositoryTests : IDisposable
     {
         var repo = CreateFileRepo();
         var file = MakeFile("rootless", "user-1");
-        file.ParentId = null;
+        file.ParentId = null!;
         var id = await repo.IndexDocumentAsync("user-1", file);
 
         var (access, doc) = await repo.GetDocumentAsync("user-1", id, includeText: false);

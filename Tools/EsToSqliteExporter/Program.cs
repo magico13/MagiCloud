@@ -49,7 +49,7 @@ if (!string.IsNullOrWhiteSpace(elastic.CaCertificatePath) && File.Exists(elastic
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         chain.ChainPolicy.CustomTrustStore.AddRange(trustAnchors);
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-        return chain.Build(new X509Certificate2(cert.GetRawCertData()));
+        return chain.Build(X509CertificateLoader.LoadCertificate(cert.GetRawCertData()));
     });
 }
 var client = new ElasticClient(connectionSettings);

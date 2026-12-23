@@ -61,7 +61,7 @@ internal sealed class FakePipelineResponse(int status, string body) : PipelineRe
     public override int Status => status;
     public override string ReasonPhrase => status == 400 ? "Bad Request" : string.Empty;
     protected override PipelineResponseHeaders HeadersCore => null!;
-    public override Stream ContentStream { get; set; } = new MemoryStream();
+    public override Stream? ContentStream { get; set; } = new MemoryStream();
     public override BinaryData Content => BinaryData.FromString(body);
     public override BinaryData BufferContent(CancellationToken cancellationToken = default) => Content;
     public override ValueTask<BinaryData> BufferContentAsync(CancellationToken cancellationToken = default)

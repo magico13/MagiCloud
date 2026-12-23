@@ -65,7 +65,7 @@ public class Chat
     public Task<ResponseResult> SendFunctionResult(string callId, string functionName, string result)
         => SendFunctionResult(callId, functionName, result, image: null);
 
-    public async Task<ResponseResult> SendFunctionResult(string callId, string functionName, string result, byte[] image)
+    public async Task<ResponseResult> SendFunctionResult(string callId, string functionName, string result, byte[]? image)
     {
         // Add function result to conversation history
         var functionOutput = ResponseItem.CreateFunctionCallOutputItem(
@@ -76,7 +76,7 @@ public class Chat
 
         // Function outputs are text-only, so an attached image rides along
         // as a separate user message with an image input part.
-        ResponseItem imageMessage = null;
+        ResponseItem? imageMessage = null;
         if (image is not null)
         {
             imageMessage = ResponseItem.CreateUserMessageItem([
