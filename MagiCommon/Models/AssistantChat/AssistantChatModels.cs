@@ -80,7 +80,7 @@ public class Chat
         if (image is not null)
         {
             imageMessage = ResponseItem.CreateUserMessageItem([
-                ResponseContentPart.CreateInputImagePart(BinaryData.FromBytes(image), ResponseImageDetailLevel.Low)
+                ResponseContentPart.CreateInputImagePart(BinaryData.FromBytes(image, "image/jpeg"), ResponseImageDetailLevel.Low)
             ]);
             ConversationHistory.Add(imageMessage);
         }

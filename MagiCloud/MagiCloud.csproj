@@ -31,7 +31,7 @@
     <PackageReference Include="OpenAI" Version="2.15.0" />
     <PackageReference Include="SendGrid" Version="9.29.3" />
     <PackageReference Include="SkiaSharp" Version="3.116.0" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.116.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.116.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
     <!-- Override transitive System.Text.Json 11.0.0 (via EF Tools 11) to patched 11.0.1: GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89 -->
     <PackageReference Include="System.Text.Json" Version="11.0.1" />
