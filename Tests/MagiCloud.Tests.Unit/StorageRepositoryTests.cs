@@ -64,6 +64,19 @@ public class StorageRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task IndexDocumentAsync_normalizes_null_parent_to_root()
+    {
+        var repo = CreateFileRepo();
+        var file = MakeFile("rootless", "user-1");
+        file.ParentId = null;
+        var id = await repo.IndexDocumentAsync("user-1", file);
+
+        var (access, doc) = await repo.GetDocumentAsync("user-1", id, includeText: false);
+        access.Should().Be(FileAccessResult.FullAccess);
+        doc.ParentId.Should().Be(string.Empty);
+    }
+
+    [Fact]
     public async Task IndexDocumentAsync_upserts_same_name_in_same_folder()
     {
         var repo = CreateFileRepo();

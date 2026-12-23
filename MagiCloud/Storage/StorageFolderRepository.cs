@@ -22,6 +22,7 @@ public class StorageFolderRepository(
         }
 
         folder.UserId = userId;
+        folder.ParentId ??= string.Empty;
 
         if (!string.IsNullOrWhiteSpace(folder.Id))
         {

@@ -244,6 +244,9 @@ public class StorageFileRepository(
 
     public async Task<string> IndexDocumentAsync(string userId, ElasticFileInfo file)
     {
+        // Root items have no parent; normalize null to "" so the NOT NULL
+        // column and the name-conflict check behave like the old ES repo.
+        file.ParentId ??= string.Empty;
         if (file.LastModified == default)
         {
             file.LastModified = DateTimeOffset.Now;
