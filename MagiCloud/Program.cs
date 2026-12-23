@@ -12,6 +12,7 @@ using MagiCommon;
 using MagiCommon.Interfaces;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
@@ -53,6 +54,22 @@ Log.Logger = new LoggerConfiguration()
     .CreateLogger();
 
 builder.Host.UseSerilog(Log.Logger);
+
+// Persist DataProtection keys so container restarts don't invalidate
+// existing login cookies. Falls back to the default in-memory-ephemeral
+// location when the data directory is not writable.
+var dataProtectionPath = Path.Combine(AppContext.BaseDirectory, "data", "dataprotection-keys");
+try
+{
+    Directory.CreateDirectory(dataProtectionPath);
+    builder.Services.AddDataProtection()
+        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath))
+        .SetApplicationName("MagiCloud");
+}
+catch (Exception ex)
+{
+    Log.Logger.Warning(ex, "Could not configure persistent DataProtection keys; using defaults");
+}
 
 // IdentityServer/Auth setup
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
