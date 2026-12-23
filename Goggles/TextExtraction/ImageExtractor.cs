@@ -23,9 +23,10 @@ public class ImageExtractor(ILogger<ImageExtractor> logger, IOcrEngine ocrEngine
         {
             var ocrResult = await ocrEngine.ExtractText(stream, filename, contentType);
             var rawText = ocrResult.Text;
-            if (!string.IsNullOrWhiteSpace(rawText))
+            if (!string.IsNullOrWhiteSpace(rawText) && !ocrResult.IsMarkdown)
             {
-                // Remove any lines that are completely empty
+                // Remove any lines that are completely empty; markdown
+                // output keeps its blank lines, which separate blocks.
                 var lines = rawText.Split(separator,
                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 rawText = string.Join("\n", lines);

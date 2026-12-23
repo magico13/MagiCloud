@@ -21,7 +21,7 @@ public class LlmOcrEngine : IOcrEngine
 {
     private const string PROMPT = """
         Look at this image. Do two things:
-        1. Transcribe all visible text exactly as written, preserving line breaks. If there is no text, output nothing for this part.
+        1. Transcribe all visible text as Markdown, preserving the layout: use headings for titles and section headings, bullet or numbered lists for lists, Markdown tables for tabular data, bold for emphasized text, and blank lines between blocks. Keep the original reading order and wording. If there is no text, output nothing for this part.
         2. Then, after a line containing only "---DESCRIPTION---", write a brief one- or two-sentence description of what the image shows (layout, colors, objects, people, mood). Do not describe text that is already transcribed.
         Output only the transcription and the description section; no commentary.
         """;
@@ -77,7 +77,7 @@ public class LlmOcrEngine : IOcrEngine
         }
 
         var (text, description) = SplitResult(raw);
-        return new(text, description);
+        return new(text, description, IsMarkdown: true);
     }
 
     /// <summary>
