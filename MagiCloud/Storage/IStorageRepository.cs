@@ -25,8 +25,6 @@ public interface IStorageFileRepository
 
     Task<List<SearchResult>> SearchAsync(string userId, string query);
 
-    Task<SearchResult> SearchWithinAsync(string userId, string query, string docId);
-
     Task UpdateFileAttributesAsync(ElasticFileInfo file);
 }
 

@@ -99,9 +99,29 @@ public class ChatAssistantCommandHandler(
                 },
                 Required = ["keywords"]
             }
+        },
+        ["search_within"] = new()
+        {
+            Name = "search_within",
+            Description = "Searches within a single document for the given keywords and returns excerpts of text around each match, including the character offset and the get_text segment number containing the match.",
+            Parameters = new()
+            {
+                Properties = new()
+                {
+                    ["doc_id"] = new()
+                    {
+                        Description = "The ID of the document to search within.",
+                        Type = "string"
+                    },
+                    ["keywords"] = new()
+                    {
+                        Description = "The keywords to search for. Multiple whitespace-separated terms are searched independently.",
+                        Type = "string"
+                    }
+                },
+                Required = ["doc_id", "keywords"]
+            }
         }
-        // TODO: Add search_within function
-        // It has to also take the highlights and return which segment it's in
     };
 
     public async Task<ResponseResult> HandleFunctionCallAsync(Chat chat, string userId, FunctionCallResponseItem functionCallItem)
@@ -118,6 +138,7 @@ public class ChatAssistantCommandHandler(
             "get_metadata" => await HandleMetadataCommand(userId, arguments),
             "process" => await HandleProcessCommand(userId, arguments),
             "search" => await HandleSearchCommand(userId, arguments),
+            "search_within" => await HandleSearchWithinCommand(userId, arguments),
             _ => new Dictionary<string, object> { ["message"] = "Unknown command" }
         };
 
@@ -194,6 +215,53 @@ public class ChatAssistantCommandHandler(
         }
 
         return response;
+    }
+
+    private async Task<Dictionary<string, object>> HandleSearchWithinCommand(string userId, string arguments)
+    {
+        if (string.IsNullOrWhiteSpace(arguments) || string.IsNullOrWhiteSpace(userId))
+        {
+            return null;
+        }
+
+        var extractedArgs = ExtractArguments(arguments);
+        var docId = extractedArgs?.GetValueOrDefault("doc_id");
+        var keywords = extractedArgs?.GetValueOrDefault("keywords");
+        if (string.IsNullOrWhiteSpace(docId) || string.IsNullOrWhiteSpace(keywords))
+        {
+            return null;
+        }
+
+        var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, true);
+        if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
+        {
+            return new()
+            {
+                ["doc_id"] = docId,
+                ["message"] = "Document not found or user does not have permission."
+            };
+        }
+
+        var terms = keywords.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        var excerpts = SearchExcerpts.Find(
+            doc.Text,
+            terms,
+            maxResults: 5,
+            contextChars: 250,
+            segmentLength: assistantSettings.Value.TextSegmentLength);
+
+        return new()
+        {
+            ["doc_id"] = doc.Id,
+            ["keywords"] = keywords,
+            ["total_length"] = (doc.Text?.Length ?? 0).ToString(),
+            ["matches"] = excerpts.Select(e => (object)new Dictionary<string, object>
+            {
+                ["start"] = e.Start.ToString(),
+                ["segment"] = e.Segment.ToString(),
+                ["text"] = e.Text
+            }).ToList()
+        };
     }
 
     private async Task<Dictionary<string, string>> HandleTextCommand(string userId, string arguments)
