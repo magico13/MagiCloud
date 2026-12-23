@@ -1,5 +1,6 @@
-﻿using MagiCloud.Services;
+using MagiCloud.Storage;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -7,29 +8,23 @@ namespace MagiCloud.Controllers;
 
 [Route("api/")]
 [ApiController]
-public class DefaultController : ControllerBase
+public class DefaultController(StorageDbContext storageDb) : ControllerBase
 {
-    public IElasticRepository Elastic { get; }
-
-    public DefaultController(IElasticFileRepo elastic) => Elastic = elastic;
-
     [HttpGet]
     public async Task<IActionResult> GetAsync()
     {
-        var elasticReady = false;
+        var storageReady = false;
         try
         {
-            elasticReady = await Elastic.SetupIndicesAsync();
+            storageReady = await storageDb.Database.CanConnectAsync();
         }
         catch { }
 
         var obj = new Dictionary<string, object>
         {
             ["MagiCloud"] = "operational",
-            ["Elasticsearch"] = elasticReady ? "operational" : "error"
+            ["Storage"] = storageReady ? "operational" : "error"
         };
-
-
         return Ok(obj);
     }
 }

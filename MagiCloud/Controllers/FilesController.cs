@@ -1,5 +1,6 @@
-﻿using MagiCloud.DataManager;
+using MagiCloud.DataManager;
 using MagiCloud.Services;
+using MagiCloud.Storage;
 using MagiCommon.Extensions;
 using MagiCommon.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -16,13 +17,13 @@ namespace MagiCloud.Controllers;
 public class FilesController : Controller
 {
     private readonly ILogger<FilesController> _logger;
-    private readonly IElasticFileRepo _elastic;
+    private readonly IStorageFileRepository _elastic;
     private readonly IDataManager _dataManager;
     private readonly UserManager<IdentityUser> _userManager;
 
     public FilesController(
         ILogger<FilesController> logger,
-        IElasticFileRepo elastic,
+        IStorageFileRepository elastic,
         IDataManager dataManager,
         UserManager<IdentityUser> userManager)
     {
@@ -91,7 +92,6 @@ public class FilesController : Controller
             var userId = User.GetUserId();
             if (string.IsNullOrWhiteSpace(userId) || file is null)
             { return BadRequest(); }
-            await _elastic.SetupIndicesAsync();
             var docId = await _elastic.IndexDocumentAsync(userId, file);
             var (_, doc) = await _elastic.GetDocumentAsync(userId, docId, false);
             if (doc is null)

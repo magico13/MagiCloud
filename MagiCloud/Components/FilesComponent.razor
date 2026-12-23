@@ -7,7 +7,7 @@
 @using Microsoft.Extensions.Logging
 
 @inject ILogger<FilesComponent> Logger
-@inject ElasticManager Elastic
+@inject StorageManager Storage
 
 <Modal @ref=_newFolderModal>
     <ModalContent Centered>
@@ -255,7 +255,7 @@ else
     {
         if (delay > 0) await Task.Delay(delay);
         var newFilesAndFolders = new List<FileWrapper>();
-        var (childFolders, childFiles) = await Elastic.GetFolderContentsAsync(UserId, folder?.Id);
+        var (childFolders, childFiles) = await Storage.GetFolderContentsAsync(UserId, folder?.Id);
         if (childFolders?.Any() == true)
         {
             newFilesAndFolders.AddRange(childFolders.Select(f => new FileWrapper(f)).OrderBy(f => f.Name).ToList());
@@ -264,7 +264,7 @@ else
         {
             newFilesAndFolders.AddRange(childFiles.Select(f => new FileWrapper(f)).OrderBy(f => f.Name).ToList());
         }
-        var newParents = folder is null ? new() : await Elastic.GetParentsForObjectAsync(UserId, folder);
+        var newParents = folder is null ? new() : await Storage.GetParentsForObjectAsync(UserId, folder);
 
         // Update properties last so we don't do a partial visual update
         Parents = newParents;
@@ -280,7 +280,7 @@ else
             return;
         }
         Logger.LogInformation("Attempting to remove object {Name} ({Id})", backing.Name, backing.Id);
-        if (await Elastic.DeleteObject(UserId, backing, false))
+        if (await Storage.DeleteObject(UserId, backing, false))
         {
             backing.IsDeleted = true;
             FilesAndFolders.Remove(wrapper);
@@ -301,11 +301,11 @@ else
 
         if (backing is ElasticFileInfo fileInfo)
         {
-            await Elastic.FileRepo.IndexDocumentAsync(UserId, fileInfo);
+            await Storage.Files.IndexDocumentAsync(UserId, fileInfo);
         }
         else if (backing is ElasticFolder folderInfo)
         {
-            await Elastic.FolderRepo.UpsertFolderAsync(UserId, folderInfo);
+            await Storage.Folders.UpsertFolderAsync(UserId, folderInfo);
         }
 
         await FilterToFolder(CurrentFolder, 1000);
@@ -324,11 +324,11 @@ else
         backing.IsPublic = visible;
         if (backing is ElasticFileInfo file)
         {
-            await Elastic.FileRepo.IndexDocumentAsync(UserId, file);
+            await Storage.Files.IndexDocumentAsync(UserId, file);
         }
         else if (backing is ElasticFolder folder)
         {
-            await Elastic.FolderRepo.UpsertFolderAsync(UserId, folder);
+            await Storage.Folders.UpsertFolderAsync(UserId, folder);
         }
     }
 
@@ -342,7 +342,7 @@ else
             UserId = UserId
         };
         Logger.LogInformation("Creating new folder {Name} under {ParentId}", newFolder.Name, newFolder.ParentId);
-        var newId = await Elastic.FolderRepo.UpsertFolderAsync(UserId, newFolder);
+        var newId = await Storage.Folders.UpsertFolderAsync(UserId, newFolder);
         if (!string.IsNullOrWhiteSpace(newId))
         {
             newFolder.Id = newId;

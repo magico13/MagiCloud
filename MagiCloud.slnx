@@ -16,6 +16,9 @@
     <Project Path="Tests/Goggles.Tests.Unit/Goggles.Tests.Unit.csproj" />
     <Project Path="Tests/MagiCloud.Tests.Unit/MagiCloud.Tests.Unit.csproj" />
   </Folder>
+  <Folder Name="/Tools/">
+    <Project Path="Tools/EsToSqliteExporter/EsToSqliteExporter.csproj" />
+  </Folder>
   <Project Path="Goggles/Goggles.csproj" />
   <Project Path="GogglesApi/GogglesApi.csproj" />
   <Project Path="MagiCloud/MagiCloud.csproj" />

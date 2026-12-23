@@ -7,6 +7,7 @@ using MagiCloud.DataManager;
 using MagiCloud.Db;
 using MagiCloud.Services;
 using MagiCloud.Services.ChatServices;
+using MagiCloud.Storage;
 using MagiCommon;
 using MagiCommon.Interfaces;
 using Microsoft.AspNetCore.Builder;
@@ -21,7 +22,6 @@ using Microsoft.Extensions.Options;
 using OpenAI.Responses;
 using Serilog;
 using Serilog.Events;
-using Serilog.Sinks.Elasticsearch;
 using System;
 using System.IO;
 
@@ -32,42 +32,15 @@ var builder = WebApplication.CreateBuilder(args);
 // Set up configuration first
 builder.Services.Configure<AssistantSettings>(builder.Configuration.GetSection(nameof(AssistantSettings)));
 builder.Services.Configure<GeneralSettings>(builder.Configuration.GetSection(nameof(GeneralSettings)));
-builder.Services.Configure<ElasticSettings>(builder.Configuration.GetSection(nameof(ElasticSettings)));
+builder.Services.Configure<StorageSettings>(builder.Configuration.GetSection(nameof(StorageSettings)));
 builder.Services.Configure<ExtractionSettings>(builder.Configuration.GetSection(nameof(ExtractionSettings)));
 
 var assistantSettings = builder.Configuration.GetSection(nameof(AssistantSettings)).Get<AssistantSettings>() ?? new();
 var generalSettings = builder.Configuration.GetSection(nameof(GeneralSettings)).Get<GeneralSettings>() ?? new();
-var elasticSettings = builder.Configuration.GetSection(nameof(ElasticSettings)).Get<ElasticSettings>() ?? new();
+var storageSettings = builder.Configuration.GetSection(nameof(StorageSettings)).Get<StorageSettings>() ?? new();
 
-// Log to Elasticsearch when configured, otherwise fall back to console/debug only
-var loggerConfiguration = new LoggerConfiguration()
-    .Enrich.FromLogContext();
-if (!string.IsNullOrWhiteSpace(elasticSettings.Url)
-    && Uri.TryCreate(elasticSettings.Url, UriKind.Absolute, out var elasticUri))
-{
-    loggerConfiguration = loggerConfiguration
-        .WriteTo.Elasticsearch(new ElasticsearchSinkOptions(elasticUri)
-        {
-            AutoRegisterTemplate = true,
-            NumberOfReplicas = 1,
-            NumberOfShards = 1,
-            IndexFormat = "magicloud-logs-{0:yyyy.MM.dd}",
-            ModifyConnectionSettings = x =>
-            {
-                if (!string.IsNullOrWhiteSpace(elasticSettings.ApiKey))
-                {
-                    x.ApiKeyAuthentication(elasticSettings.ApiKeyId, elasticSettings.ApiKey);
-                }
-                if (!string.IsNullOrWhiteSpace(elasticSettings.Thumbprint))
-                {
-                    x.ServerCertificateValidationCallback((caller, cert, chain, errors)
-                        => string.Equals(cert.GetCertHashString(), elasticSettings.Thumbprint, StringComparison.OrdinalIgnoreCase));
-                }
-                return x;
-            },
-        });
-}
-Log.Logger = loggerConfiguration
+Log.Logger = new LoggerConfiguration()
+    .Enrich.FromLogContext()
     .WriteTo.Console()
     .WriteTo.Debug()
     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
@@ -104,9 +77,12 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddRazorPages();
 builder.Services.AddServerSideBlazor();
 
-builder.Services.AddSingleton<IElasticFileRepo, ElasticFileRepo>();
-builder.Services.AddSingleton<IElasticFolderRepo, ElasticFolderRepo>();
-builder.Services.AddSingleton<ElasticManager>();
+builder.Services.AddDbContextFactory<StorageDbContext>(
+    options => options.UseSqlite(storageSettings.ConnectionString),
+    ServiceLifetime.Singleton);
+builder.Services.AddSingleton<IStorageFileRepository, StorageFileRepository>();
+builder.Services.AddSingleton<IStorageFolderRepository, StorageFolderRepository>();
+builder.Services.AddSingleton<StorageManager>();
 builder.Services.AddSingleton<IDataManager, FileSystemDataManager>();
 builder.Services.AddSingleton<IHashService, HashService>();
 builder.Services.AddSingleton<FileStorageService>();
@@ -141,12 +117,27 @@ builder.Services.AddSingleton<ChatAssistantCommandHandler>();
 
 var app = builder.Build();
 
-// Ensure the directory for the SQLite database exists; otherwise the
+// Ensure the directories for the SQLite databases exist; otherwise the
 // first migration fails with "unable to open database file" on a fresh clone.
-var sqliteDirectory = Path.GetDirectoryName(connectionString?.Split("Data Source=")[1]);
-if (!string.IsNullOrWhiteSpace(sqliteDirectory))
+EnsureSqliteDirectoryExists(connectionString);
+EnsureSqliteDirectoryExists(storageSettings.ConnectionString);
+
+static void EnsureSqliteDirectoryExists(string? connectionString)
 {
-    Directory.CreateDirectory(sqliteDirectory);
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return;
+    }
+    var parts = connectionString.Split("Data Source=", StringSplitOptions.None);
+    if (parts.Length < 2)
+    {
+        return;
+    }
+    var directory = Path.GetDirectoryName(parts[1]);
+    if (!string.IsNullOrWhiteSpace(directory))
+    {
+        Directory.CreateDirectory(directory);
+    }
 }
 
 // Run migration for the identity database
@@ -155,6 +146,10 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     db.Database.Migrate();
+
+    var storageFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<StorageDbContext>>();
+    await using var storageDb = await storageFactory.CreateDbContextAsync();
+    await StorageSchemaInitializer.EnsureCreatedAsync(storageDb);
 }
 
 

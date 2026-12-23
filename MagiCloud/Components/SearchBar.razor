@@ -1,8 +1,9 @@
 ﻿@using MagiCommon
 @using MagiCommon.Extensions
 @using MagiCommon.Models
+@using MagiCloud.Storage
 
-@inject IElasticFileRepo Elastic
+@inject IStorageFileRepository Storage
 
 <Form>
     <Fields>
@@ -40,11 +41,11 @@
     {
         if (!string.IsNullOrWhiteSpace(SearchQuery))
         {
-            Results = await Elastic.SearchAsync(UserId, SearchQuery);
+            Results = await Storage.SearchAsync(UserId, SearchQuery);
         }
         else
         {
-            Results = await Elastic.GetDocumentsAsync(UserId, false);
+            Results = await Storage.GetDocumentsAsync(UserId, false);
         }
         await OnSearch.InvokeAsync(Results);
     }
