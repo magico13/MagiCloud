@@ -22,6 +22,9 @@ using Microsoft.Extensions.Options;
 using OpenAI;
 using OpenAI.Responses;
 using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using Serilog;
 using Serilog.Events;
 using System;
@@ -107,9 +110,15 @@ if (!string.IsNullOrWhiteSpace(assistantSettings.OpenAIKey)
         {
             Endpoint = new Uri(settings.ApiBaseUrl),
         };
-        return new ResponsesClient(
-            new ApiKeyCredential(string.IsNullOrWhiteSpace(settings.OpenAIKey) ? "local" : settings.OpenAIKey),
-            options);
+        // Local servers reject any Authorization header, so only send a key
+        // when talking to the real OpenAI API.
+        if (string.Equals(settings.ApiBaseUrl, "https://api.openai.com/v1/", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ResponsesClient(
+                new ApiKeyCredential(string.IsNullOrWhiteSpace(settings.OpenAIKey) ? "local" : settings.OpenAIKey),
+                options);
+        }
+        return new ResponsesClient(new NoAuthenticationPolicy(), options);
     });
     builder.Services.AddScoped<IChatCompletionService, ChatGPTCompletionService>();
 }
@@ -190,3 +199,26 @@ app.MapFallbackToPage("/_Host");
 
 
 await app.RunAsync();
+
+/// <summary>
+/// Sends no Authorization header. Local OpenAI-compatible servers reject
+/// any bearer token, so non-OpenAI endpoints use this instead of a key.
+/// </summary>
+public sealed class NoAuthenticationPolicy : AuthenticationPolicy
+{
+    public override void Process(
+        PipelineMessage message,
+        IReadOnlyList<PipelinePolicy> pipeline,
+        int index)
+    {
+        pipeline[index + 1].Process(message, pipeline, index + 1);
+    }
+
+    public override async ValueTask ProcessAsync(
+        PipelineMessage message,
+        IReadOnlyList<PipelinePolicy> pipeline,
+        int index)
+    {
+        await pipeline[index + 1].ProcessAsync(message, pipeline, index + 1).ConfigureAwait(false);
+    }
+}
