@@ -165,6 +165,14 @@ else
             additionalContext += $"\n{doc.Id} | {doc.GetFileName()} | {doc.LastUpdated.ToString("MM/dd/yyyy h:mm tt")} | {doc.Size} | {doc.IsPublic}";
         }
 
+        // Document chats about an image should look at it first, so the
+        // greeting can mention what's in it.
+        if (fileContext is not null
+            && fileContext.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            additionalContext += $"\nThis chat is about the image file {fileContext.GetFileName()} (ID {fileContext.Id}). Make an exception to the greeting rule: call view_image with this file's ID first, then greet the user and briefly describe what you see.";
+        }
+
         initialRequest.Functions = new()
         {
             ChatAssistantCommandHandler.AvailableFunctionDefinitions["get_time"],
