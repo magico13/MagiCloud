@@ -1,8 +1,11 @@
 ﻿using MagiCommon.Interfaces;
 using OpenAI.Responses;
+using System;
+using System.ClientModel;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace MagiCommon.Models.AssistantChat;
@@ -13,8 +16,13 @@ public class Chat
     public List<ResponseItem> ConversationHistory { get; } = [];
     private string? LastResponseId { get; set; }
 
+    // Server-reported context usage, used to decide when to trim history.
+    private int? LastInputTokenCount { get; set; }
+    public int ContextWindow { get; set; } = 120_000;
+
     private IChatCompletionService ChatService { get; }
     private ChatCompletionRequest InitialRequest { get; }
+    public string? Model => InitialRequest.Model;
 
     public Chat(
         IChatCompletionService chatService,
@@ -45,34 +53,13 @@ public class Chat
         ]);
         ConversationHistory.Add(userMessage); // Keep for display
 
-        var request = new ChatCompletionRequest
-        {
-            Model = InitialRequest.Model,
-            // Stateless endpoints don't chain by previous response id, so
-            // send the full history; stateful ones only need the new message.
-            ConversationHistory = ChatService.IsStateless
-                ? new List<ResponseItem>(ConversationHistory)
-                : new List<ResponseItem> { userMessage },
-            Functions = InitialRequest.Functions,
-            Temperature = InitialRequest.Temperature,
-            TopP = InitialRequest.TopP,
-            MaxTokens = InitialRequest.MaxTokens,
-            User = InitialRequest.User,
-            PreviousResponseId = LastResponseId // API pulls previous context via this
-        };
+        // Stateless endpoints don't chain by previous response id, so
+        // send the full history; stateful ones only need the new message.
+        var items = ChatService.IsStateless
+            ? HistoryForRequest()
+            : new List<ResponseItem> { userMessage };
 
-        var response = await ChatService.CreateCompletionAsync(request).ConfigureAwait(false);
-
-        // Store response ID for next request
-        LastResponseId = response.Id;
-
-        // Add all output items to conversation history for display purposes
-        foreach (var outputItem in response.OutputItems)
-        {
-            ConversationHistory.Add(outputItem);
-        }
-
-        return response;
+        return await SendRequestAsync(items).ConfigureAwait(false);
     }
 
     public async Task<ResponseResult> SendFunctionResult(string callId, string functionName, string result)
@@ -84,26 +71,54 @@ public class Chat
         );
         ConversationHistory.Add(functionOutput); // Keep for display
 
-        var request = new ChatCompletionRequest
+        // Stateless endpoints need the full history, including the
+        // function call that produced this result.
+        var items = ChatService.IsStateless
+            ? HistoryForRequest()
+            : new List<ResponseItem> { functionOutput };
+
+        return await SendRequestAsync(items).ConfigureAwait(false);
+    }
+
+    private ChatCompletionRequest BuildRequest(List<ResponseItem> items) => new()
+    {
+        Model = InitialRequest.Model,
+        ConversationHistory = items,
+        Functions = InitialRequest.Functions,
+        Temperature = InitialRequest.Temperature,
+        TopP = InitialRequest.TopP,
+        MaxTokens = InitialRequest.MaxTokens,
+        User = InitialRequest.User,
+        PreviousResponseId = LastResponseId // API pulls previous context via this
+    };
+
+    private async Task<ResponseResult> SendRequestAsync(List<ResponseItem> items)
+    {
+        try
         {
-            Model = InitialRequest.Model,
-            // Stateless endpoints need the full history, including the
-            // function call that produced this result.
-            ConversationHistory = ChatService.IsStateless
-                ? new List<ResponseItem>(ConversationHistory)
-                : new List<ResponseItem> { functionOutput },
-            Functions = InitialRequest.Functions,
-            Temperature = InitialRequest.Temperature,
-            TopP = InitialRequest.TopP,
-            MaxTokens = InitialRequest.MaxTokens,
-            User = InitialRequest.User,
-            PreviousResponseId = LastResponseId // API pulls previous context via this
-        };
+            return await SendOnceAsync(items).ConfigureAwait(false);
+        }
+        catch (ClientResultException ex) when (ChatService.IsStateless && IsContextLengthError(ex))
+        {
+            // Server rejected the request as too long: learn the real
+            // window size, drop the oldest half of the history, retry once.
+            LearnContextWindow(ex);
+            var trimmed = DropOldestHalf(ConversationHistory);
+            return await SendOnceAsync(trimmed).ConfigureAwait(false);
+        }
+    }
 
-        var response = await ChatService.CreateCompletionAsync(request).ConfigureAwait(false);
+    private async Task<ResponseResult> SendOnceAsync(List<ResponseItem> items)
+    {
+        var response = await ChatService
+            .CreateCompletionAsync(BuildRequest(items))
+            .ConfigureAwait(false);
 
-        // Store response ID
         LastResponseId = response.Id;
+        if (response.Usage?.InputTokenCount is int inputTokens)
+        {
+            LastInputTokenCount = inputTokens;
+        }
 
         // Add all output items to conversation history for display purposes
         foreach (var outputItem in response.OutputItems)
@@ -112,6 +127,57 @@ public class Chat
         }
 
         return response;
+    }
+
+    // Stateless history to send, trimmed when the last request's reported
+    // input size reached 80% of the server's context window.
+    private List<ResponseItem> HistoryForRequest()
+    {
+        var history = new List<ResponseItem>(ConversationHistory);
+        if (LastInputTokenCount is int used && used >= 0.8 * ContextWindow)
+        {
+            history = DropOldestHalf(history);
+        }
+        return history;
+    }
+
+    // Drop the oldest half of the non-system items, keeping the system
+    // message and the most recent half. Never leaves a function result
+    // whose function call was dropped.
+    private static List<ResponseItem> DropOldestHalf(List<ResponseItem> history)
+    {
+        var trimmed = new List<ResponseItem>(history);
+        var dropCount = (trimmed.Count - 1) / 2;
+        for (var i = 0; i < dropCount; i++)
+        {
+            trimmed.RemoveAt(1);
+        }
+        while (trimmed.Count > 1 && trimmed[1] is FunctionCallOutputResponseItem)
+        {
+            trimmed.RemoveAt(1);
+        }
+        return trimmed;
+    }
+
+    private static bool IsContextLengthError(ClientResultException ex)
+    {
+        if (ex.Status != 400)
+        {
+            return false;
+        }
+        var body = ex.GetRawResponse()?.Content.ToString() ?? string.Empty;
+        return body.Contains("context_length_exceeded", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("context window", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void LearnContextWindow(ClientResultException ex)
+    {
+        var body = ex.GetRawResponse()?.Content.ToString() ?? string.Empty;
+        var match = Regex.Match(body, @"(\d+)-token context window");
+        if (match.Success && int.TryParse(match.Groups[1].Value, out var window))
+        {
+            ContextWindow = window;
+        }
     }
 }
 

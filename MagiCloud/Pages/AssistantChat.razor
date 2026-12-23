@@ -104,7 +104,7 @@ else
             </Addons>
             @if(LastResponse is not null)
             {
-                <Text>@($"Tokens: {GetTokenCount(LastResponse)}")</Text>
+                <Text>@($"Tokens: {GetTokenCount(LastResponse).ToString("N0")} / {Chat.ContextWindow.ToString("N0")}")</Text>
             }
         </CardBody>
     </Card>
@@ -175,6 +175,12 @@ else
             fileContext);
         try
         {
+            // Ask the server for the model's context window so history
+            // trimming uses the real limit instead of a guess.
+            if (await ChatCompletionService.GetContextWindowAsync(Chat.Model) is int window)
+            {
+                Chat.ContextWindow = window;
+            }
             LastResponse = await Chat.StartChatAsync();
         }
         catch (Exception ex)

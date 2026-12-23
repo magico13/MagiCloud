@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using OpenAI.Responses;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -19,8 +20,56 @@ public class ChatGPTCompletionService(
     ILogger<ChatGPTCompletionService> logger,
     IOptions<AssistantSettings> assistantSettings) : IChatCompletionService
 {
+    private static readonly HttpClient HttpClient = new();
+    private readonly Dictionary<string, int?> contextWindowCache = [];
+
     public bool IsStateless =>
         !string.Equals(assistantSettings.Value.ApiBaseUrl, "https://api.openai.com/v1/", StringComparison.OrdinalIgnoreCase);
+
+    public async Task<int?> GetContextWindowAsync(string model)
+    {
+        // Only non-OpenAI endpoints are expected to report this; OpenAI's
+        // /v1/models requires auth and doesn't include context lengths.
+        if (!IsStateless || string.IsNullOrWhiteSpace(model))
+        {
+            return null;
+        }
+        if (contextWindowCache.TryGetValue(model, out var cached))
+        {
+            return cached;
+        }
+
+        int? result = null;
+        try
+        {
+            var url = assistantSettings.Value.ApiBaseUrl.TrimEnd('/') + "/models";
+            using var response = await HttpClient.GetAsync(url).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                if (doc.RootElement.TryGetProperty("data", out var models) && models.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var entry in models.EnumerateArray())
+                    {
+                        if (entry.TryGetProperty("id", out var id) && id.GetString() == model
+                            && entry.TryGetProperty("context_length", out var length)
+                            && length.TryGetInt32(out var window))
+                        {
+                            result = window;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to query context window for model {Model}", model);
+        }
+
+        contextWindowCache[model] = result;
+        return result;
+    }
 
     private const string GENERAL_SYSTEM_MESSAGE = @"You're the MagiCloud assistant, a personal cloud storage website created as a one-person hobby project. Begin with a friendly hello and ask how you can help but do not start with a function.
 

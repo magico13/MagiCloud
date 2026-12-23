@@ -14,5 +14,9 @@ namespace MagiCommon.Interfaces
 
         Task<ResponseResult> CreateCompletionAsync(ChatCompletionRequest request);
         Chat CreateNewGeneralChat(ChatCompletionRequest initialRequest, string username, string userId, string additionalContext, ElasticFileInfo? fileContext = null);
+
+        // Context window (in tokens) for the given model, when the endpoint
+        // reports it (e.g. llama.cpp /v1/models). Null when unknown.
+        Task<int?> GetContextWindowAsync(string model);
     }
 }
