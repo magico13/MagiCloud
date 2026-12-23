@@ -186,6 +186,61 @@ public class LensTests
     //    await plainTextExtractor.Received().ExtractTextAsync(stream, filename, expectedContentType);
     //}
 
+    [Theory]
+    [InlineData("text/plain", "txt")]
+    [InlineData("TEXT/PLAIN", "txt")]
+    [InlineData("image/png", "png")]
+    [InlineData("application/pdf", "pdf")]
+    [InlineData("application/json", "json")]
+    [InlineData("application/sql", "sql")]
+    [InlineData("text/x-python", "py")]
+    [InlineData("application/vnd.ms-outlook", "msg")]
+    public void DetermineExtension_Returns_ExpectedExtension(string contentType, string expectedExtension)
+    {
+        _lens.DetermineExtension(contentType).Should().Be(expectedExtension);
+    }
+
+    [Fact]
+    public void DetermineExtension_ForTextPlain_DoesNotReturnCustomAlias()
+    {
+        // Regression: custom mappings are checked after built-in mappings,
+        // so text/plain must resolve to "txt", not the first alias ("ini").
+        _lens.DetermineExtension("text/plain").Should().Be("txt");
+    }
+
+    [Fact]
+    public void DetermineContentType_WithoutExtension_ReturnsOctetStream()
+    {
+        _lens.DetermineContentType("noextension").Should().Be("application/octet-stream");
+    }
+
+    [Fact]
+    public async Task ExtractTextAsync_RewindsStream_BetweenExtractors()
+    {
+        // Regression: a failed extractor consumes the stream; the next
+        // extractor must start from position 0.
+        var consumingExtractor = new ConsumingExtractor();
+        var lens = new Lens(_logger, new ITextExtractor[] { consumingExtractor, new PlainTextExtractor() }, Options.Create(_config));
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("hello from plain text"));
+
+        var result = await lens.ExtractTextAsync(stream, "notes.txt", "text/plain");
+
+        result.Text.Should().Be("hello from plain text");
+    }
+
+    private sealed class ConsumingExtractor : ITextExtractor
+    {
+        public bool UsesOCR => false;
+        public bool UsesAudioTranscription => false;
+        public bool IsValidForContentType(string contentType) => true;
+
+        public async Task<ExtractionResult> ExtractTextAsync(Stream stream, string filename, string contentType)
+        {
+            await stream.CopyToAsync(new MemoryStream());
+            return new ExtractionResult(string.Empty, contentType, null);
+        }
+    }
+
     [Fact]
     public async Task ExtractTextAsync_TrimsText_ToMaxLength()
     {
