@@ -123,7 +123,7 @@ public class StorageRepositoryTests : IDisposable
         var results = await repo.SearchAsync("user-1", "zebra");
         results.Should().ContainSingle();
         results[0].Id.Should().Be(id);
-        results[0].Highlights.Should().Contain(h => h.Contains("<mark>", StringComparison.OrdinalIgnoreCase));
+        results[0].Highlights.Should().BeNull();
 
         var none = await repo.SearchAsync("user-1", "xylophone");
         none.Should().BeEmpty();

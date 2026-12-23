@@ -87,8 +87,12 @@ public class StorageFileRepository(
         await using var connection = db.Database.GetDbConnection();
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
+        // Explicit columns only: f.* would drag the full extracted Text
+        // (up to 1MB per file) through the reader, and highlight() on the
+        // Text column tokenizes it again per match.
         command.CommandText = """
-            SELECT f.*, highlight(FilesFts, 1, '<mark>', '</mark>') AS Highlights
+            SELECT f.Id, f.ParentId, f.Name, f.UserId, f.LastUpdated, f.IsPublic,
+                   f.IsDeleted, f.MimeType, f.Extension, f.Size, f.LastModified, f.Hash
             FROM Files f
             JOIN FilesFts ON FilesFts.rowid = f.rowid
             WHERE FilesFts MATCH $match
@@ -116,7 +120,6 @@ public class StorageFileRepository(
             ["Size"] = reader.GetOrdinal("Size"),
             ["LastModified"] = reader.GetOrdinal("LastModified"),
             ["Hash"] = reader.GetOrdinal("Hash"),
-            ["Highlights"] = reader.GetOrdinal("Highlights"),
         };
         while (await reader.ReadAsync())
         {
@@ -136,11 +139,7 @@ public class StorageFileRepository(
                 Hash = reader.IsDBNull(ordinals["Hash"]) ? null : reader.GetString(ordinals["Hash"]),
                 Text = null,
             };
-            var highlights = reader.GetString(ordinals["Highlights"]);
-            results.Add(new SearchResult(file)
-            {
-                Highlights = string.IsNullOrWhiteSpace(highlights) ? null : [highlights],
-            });
+            results.Add(new SearchResult(file));
         }
         return results;
     }
