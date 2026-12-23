@@ -37,6 +37,10 @@
 }
 else
 {
+    @if (ForbiddenMessage is not null)
+    {
+        <Paragraph>@ForbiddenMessage</Paragraph>
+    }
     <Card>
         <CardBody>
             @foreach(var item in Chat.ConversationHistory.Skip(1)) @* Skip system message *@
@@ -177,6 +181,7 @@ else
         {
             Logger.LogError(ex, "Chat failed to start");
             ForbiddenMessage = "The assistant could not be reached. Please try again later.";
+            Chat = null; // Render the error instead of an empty chat
         }
         this.StateHasChanged();
     }

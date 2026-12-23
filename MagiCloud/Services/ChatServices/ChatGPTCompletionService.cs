@@ -19,6 +19,9 @@ public class ChatGPTCompletionService(
     ILogger<ChatGPTCompletionService> logger,
     IOptions<AssistantSettings> assistantSettings) : IChatCompletionService
 {
+    public bool IsStateless =>
+        !string.Equals(assistantSettings.Value.ApiBaseUrl, "https://api.openai.com/v1/", StringComparison.OrdinalIgnoreCase);
+
     private const string GENERAL_SYSTEM_MESSAGE = @"You're the MagiCloud assistant, a personal cloud storage website created as a one-person hobby project. Begin with a friendly hello and ask how you can help but do not start with a function.
 
 Here is information about how the assistant should format responses. The user does not need to know this, so do not mention it unless they ask.
@@ -68,8 +71,7 @@ Chatting with user {0} (id={1}), Chat Start Time: {2}.
         options.ParallelToolCallsEnabled = false; // currently not supported properly
 
         // Only stateful OpenAI endpoints support chaining by previous response id
-        var stateful = string.Equals(assistantSettings.Value.ApiBaseUrl, "https://api.openai.com/v1/", StringComparison.OrdinalIgnoreCase);
-        if (stateful && !string.IsNullOrEmpty(request.PreviousResponseId))
+        if (!IsStateless && !string.IsNullOrEmpty(request.PreviousResponseId))
         {
             options.PreviousResponseId = request.PreviousResponseId;
         }
@@ -96,7 +98,7 @@ Chatting with user {0} (id={1}), Chat Start Time: {2}.
         }
 
         // Enable response storage for better context management (OpenAI only)
-        options.StoredOutputEnabled = stateful && assistantSettings.Value.StoreResponses;
+        options.StoredOutputEnabled = !IsStateless && assistantSettings.Value.StoreResponses;
 
         // Add tools/functions
         if (request.Functions != null)

@@ -38,29 +38,21 @@ public class Chat
 
     public async Task<ResponseResult> SendUserMessage(string messageContent)
     {
-        // Build request with only new user message
-        var requestHistory = new List<ResponseItem>();
-
-        // Add new user message to both request and conversation history
-        if (!string.IsNullOrEmpty(messageContent))
-        {
-            var userMessage = ResponseItem.CreateUserMessageItem([
-                ResponseContentPart.CreateInputTextPart(messageContent)
-            ]);
-            requestHistory.Add(userMessage);
-            ConversationHistory.Add(userMessage); // Keep for display
-        }
-        else
-        {
-            // Add the system message to the request history if this is the start of the chat
-            var systemMessage = ConversationHistory[0];
-            requestHistory.Add(systemMessage);
-        }
+        // Always add a user message item, even when empty (chat start): the
+        // server needs at least one non-system message to respond to.
+        var userMessage = ResponseItem.CreateUserMessageItem([
+            ResponseContentPart.CreateInputTextPart(messageContent ?? string.Empty)
+        ]);
+        ConversationHistory.Add(userMessage); // Keep for display
 
         var request = new ChatCompletionRequest
         {
             Model = InitialRequest.Model,
-            ConversationHistory = requestHistory, //new message
+            // Stateless endpoints don't chain by previous response id, so
+            // send the full history; stateful ones only need the new message.
+            ConversationHistory = ChatService.IsStateless
+                ? new List<ResponseItem>(ConversationHistory)
+                : new List<ResponseItem> { userMessage },
             Functions = InitialRequest.Functions,
             Temperature = InitialRequest.Temperature,
             TopP = InitialRequest.TopP,
@@ -85,21 +77,21 @@ public class Chat
 
     public async Task<ResponseResult> SendFunctionResult(string callId, string functionName, string result)
     {
-        // Build request with only new function result
-        var requestHistory = new List<ResponseItem>();
-
-        // Add function result to both request and conversation history
+        // Add function result to conversation history
         var functionOutput = ResponseItem.CreateFunctionCallOutputItem(
             callId: callId,
             functionOutput: result
         );
-        requestHistory.Add(functionOutput);
         ConversationHistory.Add(functionOutput); // Keep for display
 
         var request = new ChatCompletionRequest
         {
             Model = InitialRequest.Model,
-            ConversationHistory = requestHistory, // Only system + function result
+            // Stateless endpoints need the full history, including the
+            // function call that produced this result.
+            ConversationHistory = ChatService.IsStateless
+                ? new List<ResponseItem>(ConversationHistory)
+                : new List<ResponseItem> { functionOutput },
             Functions = InitialRequest.Functions,
             Temperature = InitialRequest.Temperature,
             TopP = InitialRequest.TopP,
