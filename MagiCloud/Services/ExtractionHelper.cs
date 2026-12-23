@@ -1,5 +1,6 @@
-﻿using MagiCloud.Configuration;
+using MagiCloud.Configuration;
 using MagiCloud.DataManager;
+using MagiCloud.Storage;
 using MagiCommon.Extensions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -19,14 +20,14 @@ public class ExtractionHelper
     private readonly HttpClient _statusClient;
     private readonly ILogger<ExtractionHelper> _logger;
     private readonly IOptions<ExtractionSettings> _settings;
-    private readonly IElasticFileRepo _elasticManager;
+    private readonly IStorageFileRepository _elasticManager;
     private readonly IDataManager _dataManager;
 
     public ExtractionHelper(
         IHttpClientFactory httpClientFactory,
         ILogger<ExtractionHelper> logger,
         IOptions<ExtractionSettings> settings,
-        IElasticFileRepo elasticManager,
+        IStorageFileRepository elasticManager,
         IDataManager dataManager)
     {
         _statusClient = httpClientFactory.CreateClient("statusClient");

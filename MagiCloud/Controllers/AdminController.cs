@@ -1,4 +1,5 @@
-﻿using MagiCloud.Services;
+using MagiCloud.Services;
+using MagiCloud.Storage;
 using MagiCommon.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,12 +16,12 @@ namespace MagiCloud.Controllers;
 public class AdminController : ControllerBase
 {
     private ILogger<AdminController> Logger { get; }
-    private IElasticFileRepo Elastic { get; }
+    private IStorageFileRepository Elastic { get; }
     private TextExtractionQueueWrapper ExtractionQueue { get; }
 
     public AdminController(
         ILogger<AdminController> logger,
-        IElasticFileRepo elastic,
+        IStorageFileRepository elastic,
         TextExtractionQueueWrapper extractionQueue)
     {
         Logger = logger;

@@ -1,4 +1,5 @@
-﻿using MagiCommon.Models;
+using MagiCloud.Storage;
+using MagiCommon.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;
@@ -14,7 +15,7 @@ public class TextExtractionQueueBackgroundService(
     ILogger<TextExtractionQueueBackgroundService> logger,
     TextExtractionQueueWrapper extractionQueueWrapper,
     ExtractionHelper extractionHelper,
-    IElasticFileRepo elasticManager) : BackgroundService
+    IStorageFileRepository elasticManager) : BackgroundService
 {
     public int DefaultMaxAttempts { get; set; } = 5;
     public TimeSpan PollingPeriod { get; set; } = TimeSpan.FromSeconds(1);
@@ -29,7 +30,7 @@ public class TextExtractionQueueBackgroundService(
 
         try
         {
-            // Process the message by getting the required info from the ElasticManager
+            // Process the message by getting the required info from the StorageManager
             // And then calling the ExtractionHelper to extract the text
             // Then update the file in Elastic
             logger.LogInformation("Text Processing for file: {FileId}", fileId);

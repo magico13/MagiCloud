@@ -1,4 +1,5 @@
-﻿using MagiCloud.Services;
+using MagiCloud.Services;
+using MagiCloud.Storage;
 using MagiCommon.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,9 +14,9 @@ namespace MagiCloud.Controllers;
 public class SearchController : Controller
 {
     private readonly ILogger<SearchController> _logger;
-    private readonly IElasticFileRepo _elastic;
+    private readonly IStorageFileRepository _elastic;
 
-    public SearchController(ILogger<SearchController> logger, IElasticFileRepo elastic)
+    public SearchController(ILogger<SearchController> logger, IStorageFileRepository elastic)
     {
         _logger = logger;
         _elastic = elastic;

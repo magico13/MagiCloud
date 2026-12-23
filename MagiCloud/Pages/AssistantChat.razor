@@ -1,6 +1,7 @@
 @page "/chat"
 @page "/chat/{Id}"
 @using MagiCloud.Services;
+@using MagiCloud.Storage;
 @using MagiCloud;
 @using MagiCloud.Services.ChatServices;
 @using MagiCommon.Comparers.ElasticFileInfoComparers;
@@ -17,7 +18,7 @@
 @attribute [Authorize]
 
 @inject IChatCompletionService ChatCompletionService
-@inject IElasticFileRepo ElasticManager
+@inject IStorageFileRepository Storage
 @inject ChatAssistantCommandHandler ChatAssistantCommandHandler
 
 <h2>Chat with Assistant</h2>
@@ -136,7 +137,7 @@ else
         if (!string.IsNullOrWhiteSpace(Id))
         {
             // Document chat
-            var (access, file) = await ElasticManager.GetDocumentAsync(UserId, Id, false);
+            var (access, file) = await Storage.GetDocumentAsync(UserId, Id, false);
             if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly)
                 || file is null || file.IsDeleted)
             {
@@ -148,7 +149,7 @@ else
         }
 
         // Grab some overall document stats
-        var docs = await ElasticManager.GetDocumentsAsync(UserId, false);
+        var docs = await Storage.GetDocumentsAsync(UserId, false);
         additionalContext = $"Number of user's files in storage: {docs.Count}. Total storage space of user's files: {docs.Sum(d => d.Size)} bytes.";
 
         initialRequest.Functions = new()

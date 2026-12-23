@@ -1,4 +1,5 @@
-﻿using MagiCloud.DataManager;
+using MagiCloud.DataManager;
+using MagiCloud.Storage;
 using MagiCommon;
 using MagiCommon.Models;
 using Microsoft.Extensions.Logging;
@@ -10,14 +11,14 @@ namespace MagiCloud.Services;
 public class FileStorageService
 {
     public IDataManager DataManager { get; }
-    public IElasticFileRepo Elastic { get; }
+    public IStorageFileRepository Elastic { get; }
     public IHashService HashService { get; }
     public ILogger<FileStorageService> Logger { get; }
     public TextExtractionQueueWrapper ExtractionQueue { get; }
 
     public FileStorageService(
         IDataManager dataManager,
-        IElasticFileRepo elastic,
+        IStorageFileRepository elastic,
         IHashService hashService,
         ILogger<FileStorageService> logger,
         TextExtractionQueueWrapper extractionQueue)
@@ -46,7 +47,6 @@ public class FileStorageService
         {
             return FileAccessResult.Unknown;
         }
-        await Elastic.SetupIndicesAsync();
 
         var docId = await Elastic.IndexDocumentAsync(userId, fileInfo);
         var (result, doc) = await Elastic.GetDocumentAsync(userId, docId, false);

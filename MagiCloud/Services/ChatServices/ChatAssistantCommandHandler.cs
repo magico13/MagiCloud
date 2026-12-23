@@ -15,7 +15,7 @@ namespace MagiCloud.Services.ChatServices;
 
 public class ChatAssistantCommandHandler(
     ILogger<ChatAssistantCommandHandler> logger,
-    ElasticManager elasticManager,
+    StorageManager storageManager,
     TextExtractionQueueWrapper extractionQueue,
     IOptions<AssistantSettings> assistantSettings)
 {
@@ -171,7 +171,7 @@ public class ChatAssistantCommandHandler(
             ["results"] = null
         };
 
-        var searchResults = await elasticManager.FileRepo.SearchAsync(userId, searchTerms);
+        var searchResults = await storageManager.Files.SearchAsync(userId, searchTerms);
         // Convert the searchResults into a message
         if (searchResults?.Where(d => !d.IsDeleted)?.Any() != true)
         {
@@ -210,7 +210,7 @@ public class ChatAssistantCommandHandler(
         {
             return null;
         }
-        var (access, doc) = await elasticManager.FileRepo.GetDocumentAsync(userId, docId, true);
+        var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, true);
 
         if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
         {
@@ -271,7 +271,7 @@ public class ChatAssistantCommandHandler(
         {
             return null;
         }
-        var (access, doc) = await elasticManager.FileRepo.GetDocumentAsync(userId, docId, false);
+        var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, false);
 
         if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
         {
@@ -310,7 +310,7 @@ public class ChatAssistantCommandHandler(
         {
             return null;
         }
-        var (access, doc) = await elasticManager.FileRepo.GetDocumentAsync(userId, docId, false);
+        var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, false);
 
         if (access != FileAccessResult.FullAccess || doc is null)
         {

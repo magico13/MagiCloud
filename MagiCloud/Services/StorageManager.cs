@@ -1,4 +1,5 @@
-﻿using MagiCommon.Extensions;
+using MagiCloud.Storage;
+using MagiCommon.Extensions;
 using MagiCommon.Models;
 using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
@@ -7,12 +8,12 @@ using System.Threading.Tasks;
 
 namespace MagiCloud.Services;
 
-public class ElasticManager(ILogger<ElasticManager> logger,
-                      IElasticFileRepo fileRepo,
-                      IElasticFolderRepo folderRepo)
+public class StorageManager(ILogger<StorageManager> logger,
+                      IStorageFileRepository files,
+                      IStorageFolderRepository folders)
 {
-    public IElasticFileRepo FileRepo { get; } = fileRepo;
-    public IElasticFolderRepo FolderRepo { get; } = folderRepo;
+    public IStorageFileRepository Files { get; } = files;
+    public IStorageFolderRepository Folders { get; } = folders;
 
     public async Task<(List<ElasticFolder> folders, List<ElasticFileInfo> files)> GetFolderContentsAsync(string userId, string folderId, bool onlyOwned = true)
     {
@@ -21,27 +22,22 @@ public class ElasticManager(ILogger<ElasticManager> logger,
             return (null, null);
         }
 
-        // Get the folder
-        var (access, folder) = await FolderRepo.GetFolderAsync(userId, folderId);
+        var (access, folder) = await Folders.GetFolderAsync(userId, folderId);
         if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
         {
-            // No access to the folder, cancel now
             return ([], []);
         }
 
-        // Get the folders in the folder
-        var folders = await FolderRepo.GetFoldersInFolderAsync(folderId);
-        // Filter out any the user doesn't have access to
+        var folders = await Folders.GetFoldersInFolderAsync(folderId);
         folders = folders
             .Where(f => f.UserId == userId ||
-                !onlyOwned && BaseElasticRepo.DetermineAccessForUser(userId, f) is FileAccessResult.ReadOnly)
+                !onlyOwned && StorageAccess.DetermineAccessForUser(userId, f) is FileAccessResult.ReadOnly)
             .ToList();
 
-        // Get the files in the folder
-        var files = await FolderRepo.GetFilesInFolderAsync(folderId);
+        var files = await Folders.GetFilesInFolderAsync(folderId);
         files = files
             .Where(f => f.UserId == userId ||
-                !onlyOwned && BaseElasticRepo.DetermineAccessForUser(userId, f) is FileAccessResult.ReadOnly)
+                !onlyOwned && StorageAccess.DetermineAccessForUser(userId, f) is FileAccessResult.ReadOnly)
             .ToList();
 
         return (folders, files);
@@ -49,57 +45,44 @@ public class ElasticManager(ILogger<ElasticManager> logger,
 
     public async Task<bool> MoveFileAsync(string userId, string fileId, string newFolderId)
     {
-        // Get the current file, current folder, and new folder, check if the user has access to all of them
-        // update the parentId on the file to the new folder
-
-        // Get the file so we can update it. Note that we don't need the text because we will end up getting that later
-        var (access, currentFile) = await FileRepo.GetDocumentAsync(userId, fileId, false);
+        var (access, currentFile) = await Files.GetDocumentAsync(userId, fileId, false);
         if (access != FileAccessResult.FullAccess || currentFile is null)
         {
-            // No access to the file, cancel now
             return false;
         }
 
-        // Get the current folder, check if the user has access to it
-        var (folderAccess, currentFolder) = await FolderRepo.GetFolderAsync(userId, currentFile.ParentId);
+        var (folderAccess, currentFolder) = await Folders.GetFolderAsync(userId, currentFile.ParentId);
         if (folderAccess != FileAccessResult.FullAccess || currentFolder is null)
         {
-            // No access to the folder, cancel now
             return false;
         }
 
-        // Get the new folder, check if the user has access to it
-        var (newFolderAccess, newFolder) = await FolderRepo.GetFolderAsync(userId, newFolderId);
+        var (newFolderAccess, newFolder) = await Folders.GetFolderAsync(userId, newFolderId);
         if (newFolderAccess != FileAccessResult.FullAccess || newFolder is null)
         {
-            // No access to the folder, cancel now
             return false;
         }
 
-        // Update the file's parent id
         currentFile.ParentId = newFolderId;
-        var id = await FileRepo.IndexDocumentAsync(userId, currentFile);
+        var id = await Files.IndexDocumentAsync(userId, currentFile);
         return id == fileId;
     }
 
     public async Task<string> GetFullPathForFile(string userId, string fileId)
     {
-        var (access, currentFile) = await FileRepo.GetDocumentAsync(userId, fileId, false);
+        var (access, currentFile) = await Files.GetDocumentAsync(userId, fileId, false);
         if (access != FileAccessResult.FullAccess || currentFile is null)
         {
-            // No access to the file, cancel now
             return null;
         }
 
         var filePath = "/" + currentFile.GetFileName();
-        // Now we iterate up the folder structure by parentId, adding in each folder's name
         var parentId = currentFile.ParentId;
         while (!string.IsNullOrWhiteSpace(parentId))
         {
-            var (folderAccess, folderInfo) = await FolderRepo.GetFolderAsync(userId, parentId);
+            var (folderAccess, folderInfo) = await Folders.GetFolderAsync(userId, parentId);
             if (folderAccess is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
             {
-                // Somehow a folder in the chain isn't permitted, stop here?
                 logger.LogWarning(
                     "Reached folder without read access while iterating tree. User {UserId} Folder {FolderId}",
                     userId,
@@ -118,10 +101,9 @@ public class ElasticManager(ILogger<ElasticManager> logger,
         var parentId = elasticObject.ParentId;
         while (!string.IsNullOrWhiteSpace(parentId))
         {
-            var (folderAccess, folderInfo) = await FolderRepo.GetFolderAsync(userId, parentId);
+            var (folderAccess, folderInfo) = await Folders.GetFolderAsync(userId, parentId);
             if (folderAccess is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
             {
-                // Somehow a folder in the chain isn't permitted, stop here?
                 logger.LogWarning(
                     "Reached folder without read access while iterating tree. User {UserId} Folder {FolderId}",
                     userId,
@@ -131,7 +113,6 @@ public class ElasticManager(ILogger<ElasticManager> logger,
             parentId = folderInfo.ParentId;
             folderList.Add(folderInfo);
         }
-        // Reverse it so the top level folder is first
         folderList.Reverse();
         return folderList;
     }
@@ -146,18 +127,15 @@ public class ElasticManager(ILogger<ElasticManager> logger,
         {
             if (permanentDelete)
             {
-                // fully remove the file
-                return await FileRepo.DeleteFileAsync(userId, elasticObject.Id) == FileAccessResult.FullAccess;
-                // May need to also delete the file off disk
+                return await Files.DeleteFileAsync(userId, elasticObject.Id) == FileAccessResult.FullAccess;
             }
             else
             {
-                // just mark it soft deleted
-                var (access, sourceFile) = await FileRepo.GetDocumentAsync(userId, elasticObject.Id, false);
+                var (access, sourceFile) = await Files.GetDocumentAsync(userId, elasticObject.Id, false);
                 if (access is FileAccessResult.FullAccess)
                 {
                     sourceFile.IsDeleted = true;
-                    var id = await FileRepo.IndexDocumentAsync(userId, sourceFile);
+                    var id = await Files.IndexDocumentAsync(userId, sourceFile);
                     return id == elasticObject.Id;
                 }
                 else
@@ -168,25 +146,21 @@ public class ElasticManager(ILogger<ElasticManager> logger,
         }
         else if (elasticObject is ElasticFolder)
         {
-            var sourceFolder = await FolderRepo.GetFolderByIdAsync(elasticObject.Id);
+            var sourceFolder = await Folders.GetFolderByIdAsync(elasticObject.Id);
             var (folders, files) = await GetFolderContentsAsync(userId, elasticObject.Id, true);
-            if (BaseElasticRepo.DetermineAccessForUser(userId, sourceFolder) is FileAccessResult.FullAccess)
+            if (StorageAccess.DetermineAccessForUser(userId, sourceFolder) is FileAccessResult.FullAccess)
             {
                 if (permanentDelete)
                 {
-                    // It's not safe to permanent delete a folder that still has children
                     if (folders.Count > 0 || files.Count > 0)
                     {
                         logger.LogWarning("Cannot delete folder with ID {FolderId} because it still has children", elasticObject.Id);
                         return false;
                     }
-
-                    // fully remove the folder
-                    return await FolderRepo.DeleteFolderAsync(userId, elasticObject.Id) == FileAccessResult.FullAccess;
+                    return await Folders.DeleteFolderAsync(userId, elasticObject.Id) == FileAccessResult.FullAccess;
                 }
                 else
                 {
-                    // Delete every child of the folder, recursively, using the same settings
                     foreach (var file in files)
                     {
                         logger.LogInformation("Recursively deleting file {Id} from folder {FolderId}", file.Id, elasticObject.Id);
@@ -198,9 +172,8 @@ public class ElasticManager(ILogger<ElasticManager> logger,
                         await DeleteObject(userId, folder, false);
                     }
 
-                    // just mark it soft deleted
                     sourceFolder.IsDeleted = true;
-                    var id = await FolderRepo.UpsertFolderAsync(userId, sourceFolder);
+                    var id = await Folders.UpsertFolderAsync(userId, sourceFolder);
                     return id == elasticObject.Id;
                 }
             }
