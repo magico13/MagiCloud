@@ -94,12 +94,16 @@ else
                     }
                 }
             }
+            @if (IsThinking)
+            {
+                <Paragraph TextAlignment="TextAlignment.Start"><em>Assistant is thinking…</em></Paragraph>
+            }
             <Addons>
                 <Addon AddonType=AddonType.Body>
                     <TextInput @bind-Value=UserMessage KeyUp=KeyUpHandler Role="TextRole.Text"></TextInput>
                 </Addon>
                 <Addon AddonType=AddonType.End>
-                    <Button Color="Color.Primary" Clicked="SendUserMessageAsync">Send</Button>
+                    <Button Color="Color.Primary" Clicked="SendUserMessageAsync" Disabled="IsThinking">Send</Button>
                 </Addon>
             </Addons>
             @if(LastResponse is not null)
@@ -118,6 +122,7 @@ else
     private Chat Chat { get; set; }
     private string ForbiddenMessage { get; set; }
     private ResponseResult LastResponse { get; set; }
+    private bool IsThinking { get; set; }
 
     private MarkdownPipeline MarkdownPipeline { get; set; } = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
 
@@ -198,6 +203,8 @@ else
             {
                 Chat.ContextWindow = window;
             }
+            IsThinking = true;
+            this.StateHasChanged();
             LastResponse = await HandleFunctionCallsAsync(await Chat.StartChatAsync());
         }
         catch (Exception ex)
@@ -206,23 +213,34 @@ else
             ForbiddenMessage = "The assistant could not be reached. Please try again later.";
             Chat = null; // Render the error instead of an empty chat
         }
+        finally
+        {
+            IsThinking = false;
+        }
         this.StateHasChanged();
     }
 
     private async Task SendUserMessageAsync()
     {
-        if (string.IsNullOrWhiteSpace(UserMessage)) return;
+        if (IsThinking || string.IsNullOrWhiteSpace(UserMessage)) return;
 
         var msgCopy = UserMessage;
         UserMessage = null;
         try
         {
+            IsThinking = true;
+            this.StateHasChanged();
             LastResponse = await HandleFunctionCallsAsync(await Chat.SendUserMessage(msgCopy));
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to send chat message");
             ForbiddenMessage = "The assistant could not be reached. Please try again later.";
+            this.StateHasChanged();
+        }
+        finally
+        {
+            IsThinking = false;
             this.StateHasChanged();
         }
     }
@@ -248,7 +266,10 @@ else
                 break;
             }
 
-            // Handle the function call directly
+            // Handle the function call directly, then wait on the model's
+            // follow-up response with the thinking indicator still showing.
+            IsThinking = true;
+            this.StateHasChanged();
             response = await ChatAssistantCommandHandler.HandleFunctionCallAsync(
                 Chat,
                 UserId,

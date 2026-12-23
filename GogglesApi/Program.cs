@@ -22,6 +22,7 @@ builder.Services.AddLens(o =>
     o.EnableOCR = gogglesConfig.EnableOCR;
     o.EnableAudioTranscription = gogglesConfig.EnableAudioTranscription;
     o.AzureOCRConfiguration = gogglesConfig.AzureOCRConfiguration;
+    o.LlmOcrConfiguration = gogglesConfig.LlmOcrConfiguration;
     o.WhisperTranscriptionConfiguration = gogglesConfig.WhisperTranscriptionConfiguration;
 });
 

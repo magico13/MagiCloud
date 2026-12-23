@@ -7,5 +7,6 @@ public class GogglesConfiguration
     public bool EnableAudioTranscription { get; set; } = false;
 
     public AzureOCRConfiguration AzureOCRConfiguration { get; set; } = new();
+    public LlmOcrConfiguration LlmOcrConfiguration { get; set; } = new();
     public WhisperTranscriptionConfiguration WhisperTranscriptionConfiguration { get; set; } = new();
 }
