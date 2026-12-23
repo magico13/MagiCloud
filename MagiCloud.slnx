@@ -1,0 +1,23 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/.github/" />
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/main.yml" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="todo.md" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/Goggles.Tests.Unit/Goggles.Tests.Unit.csproj" />
+    <Project Path="Tests/MagiCloud.Tests.Unit/MagiCloud.Tests.Unit.csproj" />
+  </Folder>
+  <Project Path="Goggles/Goggles.csproj" />
+  <Project Path="GogglesApi/GogglesApi.csproj" />
+  <Project Path="MagiCloud/MagiCloud.csproj" />
+  <Project Path="MagiCommon/MagiCommon.csproj" />
+</Solution>
