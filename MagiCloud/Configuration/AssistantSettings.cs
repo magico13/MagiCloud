@@ -3,6 +3,13 @@ namespace MagiCloud.Configuration;
 public class AssistantSettings
 {
     public string OpenAIKey { get; set; }
+
+    /// <summary>
+    /// Base URL of the OpenAI-compatible API. Defaults to OpenAI; point at a
+    /// local server (e.g. llama.cpp) to use it instead. Non-OpenAI endpoints
+    /// are assumed stateless: no response storage or previous_response_id.
+    /// </summary>
+    public string ApiBaseUrl { get; set; } = "https://api.openai.com/v1/";
     public int MaxIntraSearchResults { get; set; } = 25;
     public int MaxSearchResults { get; set; } = 25;
     public int TextSegmentLength { get; set; } = 100000;

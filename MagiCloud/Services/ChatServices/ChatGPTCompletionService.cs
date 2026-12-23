@@ -67,8 +67,9 @@ Chatting with user {0} (id={1}), Chat Start Time: {2}.
 
         options.ParallelToolCallsEnabled = false; // currently not supported properly
 
-        // Pass previous response ID for better context management
-        if (!string.IsNullOrEmpty(request.PreviousResponseId))
+        // Only stateful OpenAI endpoints support chaining by previous response id
+        var stateful = string.Equals(assistantSettings.Value.ApiBaseUrl, "https://api.openai.com/v1/", StringComparison.OrdinalIgnoreCase);
+        if (stateful && !string.IsNullOrEmpty(request.PreviousResponseId))
         {
             options.PreviousResponseId = request.PreviousResponseId;
         }
@@ -94,8 +95,8 @@ Chatting with user {0} (id={1}), Chat Start Time: {2}.
             options.ReasoningOptions.ReasoningSummaryVerbosity = ResponseReasoningSummaryVerbosity.Auto;
         }
 
-        // Enable response storage for better context management
-        options.StoredOutputEnabled = assistantSettings.Value.StoreResponses;
+        // Enable response storage for better context management (OpenAI only)
+        options.StoredOutputEnabled = stateful && assistantSettings.Value.StoreResponses;
 
         // Add tools/functions
         if (request.Functions != null)

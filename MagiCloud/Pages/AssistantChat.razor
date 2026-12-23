@@ -11,6 +11,7 @@
 @using Markdig;
 @using Microsoft.AspNetCore.Authorization;
 @using Microsoft.AspNetCore.Components.Authorization;
+@using Microsoft.Extensions.Logging;
 @using OpenAI.Responses;
 @using System.Text;
 @using System.Text.Json;
@@ -20,6 +21,7 @@
 @inject IChatCompletionService ChatCompletionService
 @inject IStorageFileRepository Storage
 @inject ChatAssistantCommandHandler ChatAssistantCommandHandler
+@inject ILogger<AssistantChat> Logger
 
 <h2>Chat with Assistant</h2>
 @if (Chat is null)
@@ -167,7 +169,15 @@ else
             UserId,
             additionalContext,
             fileContext);
-        LastResponse = await Chat.StartChatAsync();
+        try
+        {
+            LastResponse = await Chat.StartChatAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Chat failed to start");
+            ForbiddenMessage = "The assistant could not be reached. Please try again later.";
+        }
         this.StateHasChanged();
     }
 
@@ -177,30 +187,39 @@ else
 
         var msgCopy = UserMessage;
         UserMessage = null;
-        var response = await Chat.SendUserMessage(msgCopy);
-        
-        while (response is not null)
+        try
         {
-            LastResponse = response;
-            response = null;
+            var response = await Chat.SendUserMessage(msgCopy);
 
-            this.StateHasChanged();
-            await Task.Delay(1); // Add a delay to hopefully update the text
-            
-            // Check if there are any function calls to handle
-            var functionCallItem = LastResponse.OutputItems
-                .OfType<FunctionCallResponseItem>()
-                .FirstOrDefault();
-                
-            if (functionCallItem is not null)
+            while (response is not null)
             {
-                // Handle the function call directly
-                response = await ChatAssistantCommandHandler.HandleFunctionCallAsync(
-                    Chat, 
-                    UserId, 
-                    functionCallItem
-                );
+                LastResponse = response;
+                response = null;
+
+                this.StateHasChanged();
+                await Task.Delay(1); // Add a delay to hopefully update the text
+
+                // Check if there are any function calls to handle
+                var functionCallItem = LastResponse.OutputItems
+                    .OfType<FunctionCallResponseItem>()
+                    .FirstOrDefault();
+
+                if (functionCallItem is not null)
+                {
+                    // Handle the function call directly
+                    response = await ChatAssistantCommandHandler.HandleFunctionCallAsync(
+                        Chat,
+                        UserId,
+                        functionCallItem
+                    );
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to send chat message");
+            ForbiddenMessage = "The assistant could not be reached. Please try again later.";
+            this.StateHasChanged();
         }
     }
 

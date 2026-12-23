@@ -19,7 +19,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using OpenAI;
 using OpenAI.Responses;
+using System.ClientModel;
 using Serilog;
 using Serilog.Events;
 using System;
@@ -95,13 +97,19 @@ if (!string.IsNullOrWhiteSpace(generalSettings.SendGridKey))
     builder.Services.AddSingleton<IEmailSender, SendGridEmailService>();
 }
 
-if (!string.IsNullOrWhiteSpace(assistantSettings.OpenAIKey))
+if (!string.IsNullOrWhiteSpace(assistantSettings.OpenAIKey)
+    || !string.IsNullOrWhiteSpace(assistantSettings.ApiBaseUrl))
 {
     builder.Services.AddSingleton<ResponsesClient>(sp =>
     {
         var settings = sp.GetRequiredService<IOptions<AssistantSettings>>().Value;
+        var options = new ResponsesClientOptions
+        {
+            Endpoint = new Uri(settings.ApiBaseUrl),
+        };
         return new ResponsesClient(
-            apiKey: settings.OpenAIKey);
+            new ApiKeyCredential(string.IsNullOrWhiteSpace(settings.OpenAIKey) ? "local" : settings.OpenAIKey),
+            options);
     });
     builder.Services.AddScoped<IChatCompletionService, ChatGPTCompletionService>();
 }
