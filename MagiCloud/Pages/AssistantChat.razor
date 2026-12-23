@@ -190,7 +190,7 @@ else
             {
                 Chat.ContextWindow = window;
             }
-            LastResponse = await Chat.StartChatAsync();
+            LastResponse = await HandleFunctionCallsAsync(await Chat.StartChatAsync());
         }
         catch (Exception ex)
         {
@@ -209,31 +209,7 @@ else
         UserMessage = null;
         try
         {
-            var response = await Chat.SendUserMessage(msgCopy);
-
-            while (response is not null)
-            {
-                LastResponse = response;
-                response = null;
-
-                this.StateHasChanged();
-                await Task.Delay(1); // Add a delay to hopefully update the text
-
-                // Check if there are any function calls to handle
-                var functionCallItem = LastResponse.OutputItems
-                    .OfType<FunctionCallResponseItem>()
-                    .FirstOrDefault();
-
-                if (functionCallItem is not null)
-                {
-                    // Handle the function call directly
-                    response = await ChatAssistantCommandHandler.HandleFunctionCallAsync(
-                        Chat,
-                        UserId,
-                        functionCallItem
-                    );
-                }
-            }
+            LastResponse = await HandleFunctionCallsAsync(await Chat.SendUserMessage(msgCopy));
         }
         catch (Exception ex)
         {
@@ -241,6 +217,37 @@ else
             ForbiddenMessage = "The assistant could not be reached. Please try again later.";
             this.StateHasChanged();
         }
+    }
+
+    // Runs function calls (including ones the model makes in its greeting)
+    // until the model returns a plain response.
+    private async Task<ResponseResult> HandleFunctionCallsAsync(ResponseResult response)
+    {
+        while (response is not null)
+        {
+            LastResponse = response;
+
+            this.StateHasChanged();
+            await Task.Delay(1); // Add a delay to hopefully update the text
+
+            // Check if there are any function calls to handle
+            var functionCallItem = LastResponse.OutputItems
+                .OfType<FunctionCallResponseItem>()
+                .FirstOrDefault();
+
+            if (functionCallItem is null)
+            {
+                break;
+            }
+
+            // Handle the function call directly
+            response = await ChatAssistantCommandHandler.HandleFunctionCallAsync(
+                Chat,
+                UserId,
+                functionCallItem
+            );
+        }
+        return LastResponse;
     }
 
     private async Task KeyUpHandler(KeyboardEventArgs keyboardEvent)
