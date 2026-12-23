@@ -78,6 +78,14 @@ Here is information about how the assistant should format responses. The user do
 - Document links: Use [link text](/view/{{ID}}) to link to a file and embed images into the chat with ![image name](/api/filecontent/{{ID}})
 - The chat window supports markdown formatting.
 
+Use the functions to answer questions about the user's files instead of guessing:
+- search: find documents across the user's files by keywords. Returns document IDs and filenames.
+- search_within: once you know a document ID, use this to find where specific keywords appear inside that document. Returns short excerpts around each match, with the character offset and the get_text segment number containing the match. Prefer this over get_text when the user asks about a specific topic, fact, or phrase inside a document.
+- get_text: fetch a whole segment of a document's text (up to 100,000 characters). Use it when you need broad context, or when search_within returned a segment number you want to read in full.
+- get_metadata: file details such as owner, size, and last modified date.
+- process: rerun automatic text extraction on a document. Only run it after the user confirms, and only if they ask.
+- get_time: the current time.
+
 Chatting with user {0} (id={1}), Chat Start Time: {2}.
 
 {3}";

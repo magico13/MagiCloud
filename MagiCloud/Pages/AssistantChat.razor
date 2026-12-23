@@ -154,9 +154,16 @@ else
             fileContext = file;
         }
 
-        // Grab some overall document stats
+        // Grab some overall document stats, plus the most recently
+        // updated files so the assistant can answer recency questions
+        // without a tool round-trip. GetDocumentsAsync already returns
+        // newest first, so this costs no extra query.
         var docs = await Storage.GetDocumentsAsync(UserId, false);
-        additionalContext = $"Number of user's files in storage: {docs.Count}. Total storage space of user's files: {docs.Sum(d => d.Size)} bytes.";
+        additionalContext = $"Number of user's files in storage: {docs.Count}. Total storage space of user's files: {docs.Sum(d => d.Size)} bytes.\nMost recently updated files (ID, name, last updated, size in bytes, public):";
+        foreach (var doc in docs.Take(5))
+        {
+            additionalContext += $"\n{doc.Id} | {doc.GetFileName()} | {doc.LastUpdated.ToString("MM/dd/yyyy h:mm tt")} | {doc.Size} | {doc.IsPublic}";
+        }
 
         initialRequest.Functions = new()
         {
