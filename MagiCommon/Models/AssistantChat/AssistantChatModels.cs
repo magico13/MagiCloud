@@ -62,7 +62,10 @@ public class Chat
         return await SendRequestAsync(items).ConfigureAwait(false);
     }
 
-    public async Task<ResponseResult> SendFunctionResult(string callId, string functionName, string result)
+    public Task<ResponseResult> SendFunctionResult(string callId, string functionName, string result)
+        => SendFunctionResult(callId, functionName, result, image: null);
+
+    public async Task<ResponseResult> SendFunctionResult(string callId, string functionName, string result, byte[] image)
     {
         // Add function result to conversation history
         var functionOutput = ResponseItem.CreateFunctionCallOutputItem(
@@ -71,11 +74,24 @@ public class Chat
         );
         ConversationHistory.Add(functionOutput); // Keep for display
 
+        // Function outputs are text-only, so an attached image rides along
+        // as a separate user message with an image input part.
+        ResponseItem imageMessage = null;
+        if (image is not null)
+        {
+            imageMessage = ResponseItem.CreateUserMessageItem([
+                ResponseContentPart.CreateInputImagePart(BinaryData.FromBytes(image), ResponseImageDetailLevel.Low)
+            ]);
+            ConversationHistory.Add(imageMessage);
+        }
+
         // Stateless endpoints need the full history, including the
         // function call that produced this result.
         var items = ChatService.IsStateless
             ? HistoryForRequest()
-            : new List<ResponseItem> { functionOutput };
+            : imageMessage is null
+                ? new List<ResponseItem> { functionOutput }
+                : new List<ResponseItem> { functionOutput, imageMessage };
 
         return await SendRequestAsync(items).ConfigureAwait(false);
     }

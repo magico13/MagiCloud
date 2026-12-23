@@ -1,4 +1,5 @@
 ﻿using MagiCloud.Configuration;
+using MagiCloud.DataManager;
 using MagiCommon.Extensions;
 using MagiCommon.Models;
 using MagiCommon.Models.AssistantChat;
@@ -17,6 +18,7 @@ public class ChatAssistantCommandHandler(
     ILogger<ChatAssistantCommandHandler> logger,
     StorageManager storageManager,
     TextExtractionQueueWrapper extractionQueue,
+    IDataManager dataManager,
     IOptions<AssistantSettings> assistantSettings)
 {
     public static Dictionary<string, Function> AvailableFunctionDefinitions { get; } = new()
@@ -121,6 +123,23 @@ public class ChatAssistantCommandHandler(
                 },
                 Required = ["doc_id", "keywords"]
             }
+        },
+        ["view_image"] = new()
+        {
+            Name = "view_image",
+            Description = "Shows the assistant an image file so it can describe or answer questions about its visual contents. Only works for image files. The image is attached to the next message.",
+            Parameters = new()
+            {
+                Properties = new()
+                {
+                    ["doc_id"] = new()
+                    {
+                        Description = "The ID of the image file to view.",
+                        Type = "string"
+                    }
+                },
+                Required = ["doc_id"]
+            }
         }
     };
 
@@ -131,16 +150,18 @@ public class ChatAssistantCommandHandler(
         var callId = functionCallItem.CallId;
 
         // switch on the function name, pass the arguments as-is
-        object response = functionName switch
+        (object Response, byte[] Image) result = functionName switch
         {
-            "get_time" => new Dictionary<string, object> { ["time"] = DateTimeOffset.Now },
-            "get_text" => await HandleTextCommand(userId, arguments),
-            "get_metadata" => await HandleMetadataCommand(userId, arguments),
-            "process" => await HandleProcessCommand(userId, arguments),
-            "search" => await HandleSearchCommand(userId, arguments),
-            "search_within" => await HandleSearchWithinCommand(userId, arguments),
-            _ => new Dictionary<string, object> { ["message"] = "Unknown command" }
+            "get_time" => (new Dictionary<string, object> { ["time"] = DateTimeOffset.Now }, null),
+            "get_text" => (await HandleTextCommand(userId, arguments), null),
+            "get_metadata" => (await HandleMetadataCommand(userId, arguments), null),
+            "process" => (await HandleProcessCommand(userId, arguments), null),
+            "search" => (await HandleSearchCommand(userId, arguments), null),
+            "search_within" => (await HandleSearchWithinCommand(userId, arguments), null),
+            "view_image" => await HandleImageCommand(userId, arguments),
+            _ => (new Dictionary<string, object> { ["message"] = "Unknown command" }, null)
         };
+        var (response, image) = result;
 
         if (response is null)
         {
@@ -150,10 +171,69 @@ public class ChatAssistantCommandHandler(
         var completion = await chat.SendFunctionResult(
             callId,
             functionName,
-            JsonSerializer.Serialize(response)
+            JsonSerializer.Serialize(response),
+            image
         );
 
         return completion;
+    }
+
+    private async Task<(Dictionary<string, object>, byte[])> HandleImageCommand(string userId, string arguments)
+    {
+        if (string.IsNullOrWhiteSpace(arguments) || string.IsNullOrWhiteSpace(userId))
+        {
+            return (null, null);
+        }
+
+        var extractedArgs = ExtractArguments(arguments);
+        var docId = extractedArgs?.GetValueOrDefault("doc_id");
+        if (string.IsNullOrWhiteSpace(docId))
+        {
+            return (null, null);
+        }
+
+        var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, false);
+        if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
+        {
+            return (new()
+            {
+                ["doc_id"] = docId,
+                ["message"] = "Document not found or user does not have permission."
+            }, null);
+        }
+        if (!doc.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ?? true)
+        {
+            return (new()
+            {
+                ["doc_id"] = doc.Id,
+                ["message"] = "Document is not an image."
+            }, null);
+        }
+        if (!dataManager.FileExists(doc.Id))
+        {
+            return (new()
+            {
+                ["doc_id"] = doc.Id,
+                ["message"] = "Image content not found."
+            }, null);
+        }
+
+        using var stream = dataManager.GetFile(doc.Id);
+        var image = ImageResizer.ToJpeg(stream);
+        if (image is null)
+        {
+            return (new()
+            {
+                ["doc_id"] = doc.Id,
+                ["message"] = "Could not read image file."
+            }, null);
+        }
+
+        return (new()
+        {
+            ["doc_id"] = doc.Id,
+            ["message"] = "Image attached."
+        }, image);
     }
 
     private async Task<Dictionary<string, object>> HandleSearchCommand(string userId, string arguments)

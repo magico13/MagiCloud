@@ -83,6 +83,7 @@ Use the functions to answer questions about the user's files instead of guessing
 - search_within: once you know a document ID, use this to find where specific keywords appear inside that document. Returns short excerpts around each match, with the character offset and the get_text segment number containing the match. Prefer this over get_text when the user asks about a specific topic, fact, or phrase inside a document.
 - get_text: fetch a whole segment of a document's text (up to 100,000 characters). Use it when you need broad context, or when search_within returned a segment number you want to read in full.
 - get_metadata: file details such as owner, size, and last modified date.
+- view_image: show yourself an image file. Use it when the user asks about an image's contents, or when get_text (OCR) isn't enough. Only works for image files; it attaches the image to the next message.
 - process: rerun automatic text extraction on a document. Only run it after the user confirms, and only if they ask.
 - get_time: the current time.
 
