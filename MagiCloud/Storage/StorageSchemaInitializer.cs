@@ -15,6 +15,15 @@ public static class StorageSchemaInitializer
     public static async Task EnsureCreatedAsync(StorageDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
+        // EnsureCreatedAsync only creates the database when it does not
+        // exist, so tables added later must be created idempotently here.
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "AppSettings" (
+                "Key" TEXT NOT NULL CONSTRAINT "PK_AppSettings" PRIMARY KEY,
+                "Value" TEXT NOT NULL
+            );
+            """);
         await db.Database.ExecuteSqlRawAsync(
             """
             CREATE VIRTUAL TABLE IF NOT EXISTS FilesFts USING fts5(
