@@ -155,6 +155,9 @@
         if (uploaded >= fileCount)
         {
             await OnUploadComplete.InvokeAsync();
+            // Give the user a moment to see the results, then clear the list.
+            await Task.Delay(5000);
+            await filePicker.Clear(false);
         }
     }
 

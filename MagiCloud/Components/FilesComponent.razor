@@ -64,7 +64,7 @@
 
 @if (CutItemInfo is not null)
 {
-    <Div Background=Background.Light Padding="Padding.Is2" Margin="Margin.Is0.FromBottom.Is3" Flex=Flex.JustifyContent.Between.AlignItems.Center>
+    <Div Class="cut-bar" Padding="Padding.Is2" Margin="Margin.Is0.FromBottom.Is3" Flex=Flex.JustifyContent.Between.AlignItems.Center>
         <Span>
             <Icon Name="IconName.Cut" /> Moving <b>@CutItemInfo.DisplayName</b> to <b>@(CurrentFolder?.Name ?? "Home")</b>
         </Span>
