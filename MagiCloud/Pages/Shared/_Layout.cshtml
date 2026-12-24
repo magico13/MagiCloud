@@ -20,6 +20,14 @@
               asp-fallback-test-class="sr-only" asp-fallback-test-property="position" asp-fallback-test-value="absolute" />
         <link rel="stylesheet" href="~/Identity/css/site.css" asp-append-version="true" />
     </environment>
+    <script>
+        // Apply the saved theme before first paint to avoid a light-mode flash.
+        try {
+            if (localStorage.getItem('magicloud-dark-mode') === 'true') {
+                document.documentElement.setAttribute('data-bs-theme', 'dark');
+            }
+        } catch (e) { }
+    </script>
 </head>
 <body>
     <header>

@@ -17,6 +17,14 @@
 
     <link href="_content/Blazorise/blazorise.css" rel="stylesheet" />
     <link href="_content/Blazorise.Bootstrap5/blazorise.bootstrap5.css" rel="stylesheet" />
+    <script>
+        // Apply the saved theme before first paint to avoid a light-mode flash.
+        try {
+            if (localStorage.getItem('magicloud-dark-mode') === 'true') {
+                document.documentElement.setAttribute('data-bs-theme', 'dark');
+            }
+        } catch (e) { }
+    </script>
 </head>
 <body>
     @RenderBody()
