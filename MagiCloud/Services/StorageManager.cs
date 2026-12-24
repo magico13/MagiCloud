@@ -1,3 +1,4 @@
+using System;
 using MagiCloud.Storage;
 using MagiCommon.Extensions;
 using MagiCommon.Models;
@@ -51,21 +52,71 @@ public class StorageManager(ILogger<StorageManager> logger,
             return false;
         }
 
-        var (folderAccess, currentFolder) = await Folders.GetFolderAsync(userId, currentFile.ParentId);
-        if (folderAccess != FileAccessResult.FullAccess || currentFolder is null)
+        if (string.Equals(currentFile.ParentId, newFolderId ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Root items have no folder row; only validate the destination.
+        var (newFolderAccess, newFolder) = await Folders.GetFolderAsync(userId, newFolderId);
+        if (newFolderAccess != FileAccessResult.FullAccess
+            || (newFolder is null && !string.IsNullOrWhiteSpace(newFolderId)))
         {
             return false;
+        }
+
+        currentFile.ParentId = newFolderId ?? string.Empty;
+        try
+        {
+            var id = await Files.IndexDocumentAsync(userId, currentFile);
+            return id == fileId;
+        }
+        catch (ArgumentException)
+        {
+            // Name conflict in the destination folder.
+            return false;
+        }
+    }
+
+    public async Task<bool> MoveFolderAsync(string userId, string folderId, string newFolderId)
+    {
+        var (access, currentFolder) = await Folders.GetFolderAsync(userId, folderId);
+        if (access != FileAccessResult.FullAccess || currentFolder is null)
+        {
+            return false;
+        }
+
+        if (string.Equals(currentFolder.ParentId, newFolderId ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Reject moving a folder into itself or one of its own descendants.
+        var ancestorId = newFolderId;
+        while (!string.IsNullOrWhiteSpace(ancestorId))
+        {
+            if (string.Equals(ancestorId, folderId, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            var ancestor = await Folders.GetFolderByIdAsync(ancestorId);
+            if (ancestor is null)
+            {
+                return false;
+            }
+            ancestorId = ancestor.ParentId;
         }
 
         var (newFolderAccess, newFolder) = await Folders.GetFolderAsync(userId, newFolderId);
-        if (newFolderAccess != FileAccessResult.FullAccess || newFolder is null)
+        if (newFolderAccess != FileAccessResult.FullAccess
+            || (newFolder is null && !string.IsNullOrWhiteSpace(newFolderId)))
         {
             return false;
         }
 
-        currentFile.ParentId = newFolderId;
-        var id = await Files.IndexDocumentAsync(userId, currentFile);
-        return id == fileId;
+        currentFolder.ParentId = newFolderId ?? string.Empty;
+        var id = await Folders.UpsertFolderAsync(userId, currentFolder);
+        return id == folderId;
     }
 
     public async Task<string> GetFullPathForFile(string userId, string fileId)

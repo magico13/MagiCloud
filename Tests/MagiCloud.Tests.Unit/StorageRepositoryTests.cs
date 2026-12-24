@@ -1,5 +1,6 @@
 using FluentAssertions;
 using MagiCloud;
+using MagiCloud.Services;
 using MagiCloud.Storage;
 using MagiCommon.Models;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,16 @@ public class StorageRepositoryTests : IDisposable
 
     private StorageFolderRepository CreateFolderRepo()
         => new(CreateFactory(), NullLogger<StorageFolderRepository>.Instance);
+
+    private StorageManager CreateStorageManager()
+        => new(NullLogger<StorageManager>.Instance, CreateFileRepo(), CreateFolderRepo());
+
+    private static ElasticFolder MakeFolder(string name, string userId, string parentId = "") => new()
+    {
+        Name = name,
+        ParentId = parentId,
+        UserId = userId,
+    };
 
     private static ElasticFileInfo MakeFile(string name, string userId, string parentId = "", string extension = "txt") => new()
     {
@@ -162,6 +173,89 @@ public class StorageRepositoryTests : IDisposable
         var (access, _) = await repo.GetDocumentAsync("user-1", id, includeText: false);
         access.Should().Be(FileAccessResult.NotFound);
         (await repo.SearchAsync("user-1", "zebra")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MoveFileAsync_moves_file_between_folders()
+    {
+        var manager = CreateStorageManager();
+        var sourceId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("source", "user-1"));
+        var destId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("dest", "user-1"));
+        var fileId = await CreateFileRepo().IndexDocumentAsync("user-1", MakeFile("mover", "user-1", parentId: sourceId));
+
+        (await manager.MoveFileAsync("user-1", fileId, destId)).Should().BeTrue();
+
+        var (_, doc) = await CreateFileRepo().GetDocumentAsync("user-1", fileId, includeText: false);
+        doc.ParentId.Should().Be(destId);
+        (await CreateFolderRepo().GetFilesInFolderAsync(sourceId)).Should().BeEmpty();
+        (await CreateFolderRepo().GetFilesInFolderAsync(destId)).Should().ContainSingle().Which.Id.Should().Be(fileId);
+    }
+
+    [Fact]
+    public async Task MoveFileAsync_moves_file_to_root()
+    {
+        var manager = CreateStorageManager();
+        var sourceId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("source", "user-1"));
+        var fileId = await CreateFileRepo().IndexDocumentAsync("user-1", MakeFile("mover", "user-1", parentId: sourceId));
+
+        (await manager.MoveFileAsync("user-1", fileId, null)).Should().BeTrue();
+
+        var (_, doc) = await CreateFileRepo().GetDocumentAsync("user-1", fileId, includeText: false);
+        doc.ParentId.Should().Be(string.Empty);
+    }
+
+    [Fact]
+    public async Task MoveFileAsync_blocks_name_conflict()
+    {
+        var manager = CreateStorageManager();
+        var sourceId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("source", "user-1"));
+        var destId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("dest", "user-1"));
+        var fileId = await CreateFileRepo().IndexDocumentAsync("user-1", MakeFile("mover", "user-1", parentId: sourceId));
+        await CreateFileRepo().IndexDocumentAsync("user-1", MakeFile("mover", "user-1", parentId: destId));
+
+        (await manager.MoveFileAsync("user-1", fileId, destId)).Should().BeFalse();
+
+        var (_, doc) = await CreateFileRepo().GetDocumentAsync("user-1", fileId, includeText: false);
+        doc.ParentId.Should().Be(sourceId);
+    }
+
+    [Fact]
+    public async Task MoveFileAsync_rejects_other_users_files()
+    {
+        var manager = CreateStorageManager();
+        var destId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("dest", "user-1"));
+        var fileId = await CreateFileRepo().IndexDocumentAsync("user-2", MakeFile("mover", "user-2"));
+
+        (await manager.MoveFileAsync("user-1", fileId, destId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task MoveFolderAsync_moves_folder()
+    {
+        var manager = CreateStorageManager();
+        var sourceId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("source", "user-1"));
+        var destId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("dest", "user-1"));
+        var childId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("child", "user-1", parentId: sourceId));
+
+        (await manager.MoveFolderAsync("user-1", childId, destId)).Should().BeTrue();
+
+        var moved = await CreateFolderRepo().GetFolderByIdAsync(childId);
+        moved.ParentId.Should().Be(destId);
+    }
+
+    [Fact]
+    public async Task MoveFolderAsync_blocks_move_into_own_descendant()
+    {
+        var manager = CreateStorageManager();
+        var parentId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("parent", "user-1"));
+        var childId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("child", "user-1", parentId: parentId));
+        var grandchildId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("grandchild", "user-1", parentId: childId));
+
+        (await manager.MoveFolderAsync("user-1", parentId, childId)).Should().BeFalse();
+        (await manager.MoveFolderAsync("user-1", parentId, grandchildId)).Should().BeFalse();
+        (await manager.MoveFolderAsync("user-1", parentId, parentId)).Should().BeFalse();
+
+        (await CreateFolderRepo().GetFolderByIdAsync(parentId)).ParentId.Should().Be(string.Empty);
     }
 
     [Fact]

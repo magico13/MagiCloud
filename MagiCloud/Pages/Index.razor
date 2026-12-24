@@ -13,7 +13,6 @@
 <Upload OnUploadComplete=OnFilesUploaded CurrentDirectoryId=@CurrentFolderId />
 
 <Heading Size=HeadingSize.Is3>Files</Heading>
-@*<SearchBar OnSearch=OnSearch />*@
 <FilesComponent OnFolderChanged=OnFolderChanged @ref=FileComponent />
 
 @code
@@ -24,7 +23,6 @@
 
     private string CurrentFolderId { get; set; }
 
-    private List<SearchResult> Files { get; set; }
     private FilesComponent FileComponent { get; set; }
 
     protected override async Task OnInitializedAsync()
@@ -50,11 +48,6 @@
     {
         // 1 second delay so that the newly uploaded files can make it into elasticsearch
         await FileComponent.FilterToFolder(FileComponent.CurrentFolder, 1000);
-    }
-
-    public void OnSearch(List<SearchResult> results)
-    {
-        Files = results;
     }
 
     public void OnFolderChanged(string folderId)

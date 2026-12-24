@@ -8,6 +8,7 @@
 
 @inject ILogger<FilesComponent> Logger
 @inject StorageManager Storage
+@inject TextExtractionQueueWrapper ExtractionQueue
 
 <Modal @ref=_newFolderModal>
     <ModalContent Centered>
@@ -41,6 +42,38 @@
         </Form>
     </ModalContent>
 </Modal>
+
+<Form>
+    <Fields>
+        <Field ColumnSize=ColumnSize.Is11>
+            <TextInput Placeholder="Search files by name or content..." @bind-Value=SearchQuery />
+        </Field>
+        <Field ColumnSize=ColumnSize.Is1>
+            <Button Color=Color.Primary Clicked=PerformSearch Type=ButtonType.Submit PreventDefaultOnSubmit>Search</Button>
+        </Field>
+    </Fields>
+</Form>
+
+@if (IsSearching)
+{
+    <Alert Color=Color.Info Visible>
+        Search results for &quot;@SearchQuery&quot; (@FilesAndFolders?.Count results).
+        <Button Color=Color.Link Clicked=@(() => FilterToFolder(CurrentFolder))>Clear search</Button>
+    </Alert>
+}
+
+@if (CutItemInfo is not null)
+{
+    <Div Background=Background.Light Padding="Padding.Is2" Margin="Margin.Is0.FromBottom.Is3" Flex=Flex.JustifyContent.Between.AlignItems.Center>
+        <Span>
+            <Icon Name="IconName.Cut" /> Moving <b>@CutItemInfo.DisplayName</b> to <b>@(CurrentFolder?.Name ?? "Home")</b>
+        </Span>
+        <Span>
+            <Button Color=Color.Primary Clicked=PasteCutItem Margin="Margin.Is0.FromEnd.Is2"> Paste here </Button>
+            <Button Color=Color.Secondary Clicked=CancelCut> Cancel </Button>
+        </Span>
+    </Div>
+}
 
 <Div Flex=Flex.JustifyContent.Between>
     <Span>
@@ -86,32 +119,12 @@ else
                 DetailRowTrigger=@(w => (w.Item?.BackingObject as SearchResult)?.Highlights?.Any() == true)
                 Sortable
                 SelectionMode=DataGridSelectionMode.Single
-                CommandMode=DataGridCommandMode.Default
                 Responsive
                 PageSize=10
                 ShowPager
-                ShowPageSizes
-                Editable
-                EditMode=DataGridEditMode.Inline
-                RowRemoved=RowRemoved
-                RowUpdated=RowUpdated
-                UseValidation>
+                ShowPageSizes>
         <DataGridColumns>
-            <DataGridCommandColumn NewCommandAllowed=false EditCommandAllowed DeleteCommandAllowed  >
-                <SaveCommandTemplate>
-                    <Button ElementId="btnSave" Type="ButtonType.Submit" PreventDefaultOnSubmit Color="Color.Primary" Clicked="@context.Clicked"> <Icon Name="IconName.Save"/> </Button>
-                </SaveCommandTemplate>
-                <CancelCommandTemplate>
-                    <Button ElementId="btnCancel" Color="Color.Secondary" Clicked="@context.Clicked"> <Icon Name="IconName.Times"/> </Button>
-                </CancelCommandTemplate>
-                <EditCommandTemplate>
-                    <Button ElementId="btnEdit" Color="Color.Primary" Clicked="@context.Clicked" Visibility="@(context.Item.BackingObject is null ? Visibility.Invisible : Visibility.Visible)"> <Icon Name="IconName.Edit"/> </Button>
-                </EditCommandTemplate>
-                <DeleteCommandTemplate>
-                    <Button ElementId="btnDelete" Color="Color.Danger" Clicked="@context.Clicked" Visibility="@(context.Item.BackingObject is null ? Visibility.Invisible : Visibility.Visible)"> <Icon Name="IconName.Delete"/> </Button>
-                </DeleteCommandTemplate>
-            </DataGridCommandColumn>
-            <DataGridColumn Field="Name" Caption="File Name" Editable Validator=ExtendedValidationRules.IsFilePath>
+            <DataGridColumn Field="Name" Caption="File Name">
                 <DisplayTemplate>
                     @if(context.Item.BackingObject is ElasticFileInfo fileInfo)
                     {
@@ -166,6 +179,35 @@ else
                     }
                 </DisplayTemplate>
             </DataGridColumn>
+            <DataGridColumn Caption="">
+                <DisplayTemplate>
+                    @if (context.Item.BackingObject is not null)
+                    {
+                        <Dropdown EndAligned>
+                            <DropdownToggle Color="Color.Light">
+                                <Icon Name="IconName.MoreHorizontal" />
+                            </DropdownToggle>
+                            <DropdownMenu>
+                                <DropdownItem Clicked="@(() => RenameItem(context.Item))">
+                                    <Icon Name="IconName.Edit" /> Rename
+                                </DropdownItem>
+                                <DropdownItem Clicked="@(() => CutItem(context.Item))">
+                                    <Icon Name="IconName.Cut" /> Cut
+                                </DropdownItem>
+                                @if (context.Item.BackingObject is ElasticFileInfo)
+                                {
+                                    <DropdownItem Clicked="@(() => ReprocessItem(context.Item))">
+                                        <Icon Name="IconName.SyncAlt" /> Re-process
+                                    </DropdownItem>
+                                }
+                                <DropdownItem Clicked="@(() => DeleteItem(context.Item))">
+                                    <Icon Name="IconName.Delete" /> Delete
+                                </DropdownItem>
+                            </DropdownMenu>
+                        </Dropdown>
+                    }
+                </DisplayTemplate>
+            </DataGridColumn>
         </DataGridColumns>
         <DetailRowTemplate>
             @if(context?.Item.BackingObject is SearchResult searchResult && searchResult.Highlights?.Any() == true)
@@ -176,6 +218,39 @@ else
         </DetailRowTemplate>
     </DataGrid>
 }
+
+<Modal @ref=_renameModal>
+    <ModalContent Centered>
+        <Form>
+            <ModalHeader>
+                <ModalTitle>Rename</ModalTitle>
+                <CloseButton />
+            </ModalHeader>
+            <ModalBody>
+                <Validations @ref=_renameValidations StatusChanged=RenameValidatorsChanged>
+                    <Field>
+                        <FieldLabel>New name</FieldLabel>
+                        <Validation Validator=ExtendedValidationRules.IsFileName>
+                            <TextInput @bind-Value=_renameText Autofocus />
+                            <ValidationError>
+                                Invalid name.
+                            </ValidationError>
+                            <ValidationNone>
+                                Name is required.
+                            </ValidationNone>
+                        </Validation>
+                    </Field>
+                </Validations>
+            </ModalBody>
+            <ModalFooter>
+                <Button Color=Color.Secondary Clicked=@(() => CloseRenameModal(false))>Cancel</Button>
+                <Button Type=ButtonType.Submit PreventDefaultOnSubmit Color="Color.Primary" Disabled=@(!_renameValidatorsPassed) Clicked=@(() => CloseRenameModal(true))>
+                    Rename
+                </Button>
+            </ModalFooter>
+        </Form>
+    </ModalContent>
+</Modal>
 
 @code {
     [CascadingParameter]
@@ -215,6 +290,15 @@ else
     private bool _newFolderValidatorsPassed;
     private string _newFolderText;
 
+    private Modal _renameModal;
+    private Validations _renameValidations;
+    private bool _renameValidatorsPassed;
+    private string _renameText;
+    private FileWrapper _renameTarget;
+
+    private sealed record CutSelection(string Id, string DisplayName, bool IsFolder);
+    private CutSelection CutItemInfo { get; set; }
+
     private void NewFolderValidatorsChanged(ValidationsStatusChangedEventArgs e)
     {
         _newFolderValidatorsPassed = e.Status == ValidationStatus.Success;
@@ -251,8 +335,26 @@ else
     //    }
     //}
 
+    private string SearchQuery { get; set; }
+    private bool IsSearching { get; set; }
+
+    public async Task PerformSearch()
+    {
+        if (string.IsNullOrWhiteSpace(SearchQuery))
+        {
+            await FilterToFolder(CurrentFolder);
+            return;
+        }
+        var results = await Storage.Files.SearchAsync(UserId, SearchQuery);
+        FilesAndFolders = results.Select(r => new FileWrapper(r)).ToList();
+        IsSearching = true;
+        this.StateHasChanged();
+    }
+
     public async Task FilterToFolder(ElasticFolder folder, int delay = 0)
     {
+        IsSearching = false;
+        SearchQuery = null;
         if (delay > 0) await Task.Delay(delay);
         var newFilesAndFolders = new List<FileWrapper>();
         var (childFolders, childFiles) = await Storage.GetFolderContentsAsync(UserId, folder?.Id);
@@ -273,7 +375,7 @@ else
         this.StateHasChanged();
     }
 
-    public async Task RowRemoved(FileWrapper wrapper)
+    private async Task DeleteItem(FileWrapper wrapper)
     {
         var backing = wrapper.BackingObject;
         if (backing == null)
@@ -289,27 +391,84 @@ else
         await FilterToFolder(CurrentFolder, 1000);
     }
 
-    public async Task RowUpdated(SavedRowItem<FileWrapper, Dictionary<string, object>> saved)
+    private void RenameItem(FileWrapper wrapper)
     {
-        var backing = saved.OldItem.BackingObject;
-        if (backing == null)
+        _renameTarget = wrapper;
+        _renameText = wrapper.BackingObject?.Name;
+        _renameModal.Show();
+    }
+
+    private void RenameValidatorsChanged(ValidationsStatusChangedEventArgs e)
+    {
+        _renameValidatorsPassed = e.Status == ValidationStatus.Success;
+    }
+
+    private async Task CloseRenameModal(bool isOk)
+    {
+        if (isOk && (await _renameValidations.ValidateAll()) && _renameTarget?.BackingObject is { } backing)
+        {
+            backing.Name = _renameText;
+            Logger.LogInformation("Renaming object ({Id}) to {Name}", backing.Id, backing.Name);
+            if (backing is ElasticFileInfo fileInfo)
+            {
+                await Storage.Files.IndexDocumentAsync(UserId, fileInfo);
+            }
+            else if (backing is ElasticFolder folderInfo)
+            {
+                await Storage.Folders.UpsertFolderAsync(UserId, folderInfo);
+            }
+            _renameTarget = null;
+            await FilterToFolder(CurrentFolder, 1000);
+        }
+        await _renameModal.Hide();
+    }
+
+    private void CutItem(FileWrapper wrapper)
+    {
+        if (wrapper.BackingObject is null)
         {
             return;
         }
-        // NewItem holds the edited values; OldItem is the pre-edit row.
-        backing.Name = saved.NewItem.Name;
-        Logger.LogInformation("Updating object {Name} ({Id})", backing.Name, backing.Id);
+        CutItemInfo = new CutSelection(
+            wrapper.BackingObject.Id,
+            wrapper.BackingObject is ElasticFileInfo file ? file.GetFileName() : wrapper.BackingObject.Name,
+            wrapper.BackingObject is ElasticFolder);
+        StateHasChanged();
+    }
 
-        if (backing is ElasticFileInfo fileInfo)
-        {
-            await Storage.Files.IndexDocumentAsync(UserId, fileInfo);
-        }
-        else if (backing is ElasticFolder folderInfo)
-        {
-            await Storage.Folders.UpsertFolderAsync(UserId, folderInfo);
-        }
+    private void CancelCut()
+    {
+        CutItemInfo = null;
+        StateHasChanged();
+    }
 
-        await FilterToFolder(CurrentFolder, 1000);
+    private async Task PasteCutItem()
+    {
+        if (CutItemInfo is null)
+        {
+            return;
+        }
+        var moved = CutItemInfo.IsFolder
+            ? await Storage.MoveFolderAsync(UserId, CutItemInfo.Id, CurrentFolder?.Id)
+            : await Storage.MoveFileAsync(UserId, CutItemInfo.Id, CurrentFolder?.Id);
+        if (moved)
+        {
+            CutItemInfo = null;
+            await FilterToFolder(CurrentFolder, 1000);
+        }
+        else
+        {
+            Logger.LogWarning("Move of {Id} into folder {FolderId} failed", CutItemInfo.Id, CurrentFolder?.Id ?? "(root)");
+        }
+    }
+
+    private void ReprocessItem(FileWrapper wrapper)
+    {
+        if (wrapper.BackingObject is ElasticFileInfo file)
+        {
+            Logger.LogInformation("Re-processing file {Id}", file.Id);
+            ExtractionQueue.AddFileToQueue(file.Id);
+        }
     }
 
     public async Task UpdateVisibility(FileWrapper wrapper, bool visible)
