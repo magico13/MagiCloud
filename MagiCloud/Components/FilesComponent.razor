@@ -270,6 +270,7 @@ else
         Parents = newParents;
         FilesAndFolders = newFilesAndFolders;
         CurrentFolder = folder;
+        this.StateHasChanged();
     }
 
     public async Task RowRemoved(FileWrapper wrapper)
