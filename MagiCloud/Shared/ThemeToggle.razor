@@ -1,0 +1,45 @@
+@using MagiCloud.Services
+@inject ThemeService ThemeService
+@inject IJSRuntime JS
+
+<button type="button" class="theme-toggle" title="@(ThemeService.IsDarkMode ? "Switch to light mode" : "Switch to dark mode")" @onclick="ToggleAsync">
+    <Icon Name="@(ThemeService.IsDarkMode ? Blazorise.Icons.FontAwesome.FontAwesomeIcons.Sun : Blazorise.Icons.FontAwesome.FontAwesomeIcons.Moon)" IconStyle="IconStyle.Regular" />
+</button>
+
+<style>
+    .theme-toggle {
+        background: none;
+        border: none;
+        color: #fff;
+        padding: 0 0.25rem;
+        cursor: pointer;
+    }
+</style>
+
+@code {
+    protected override void OnInitialized()
+    {
+        ThemeService.Changed += OnThemeChanged;
+    }
+
+    private void OnThemeChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        ThemeService.Changed -= OnThemeChanged;
+    }
+
+    private async Task ToggleAsync()
+    {
+        await ThemeService.ToggleAsync();
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", "magicloud-dark-mode", ThemeService.IsDarkMode ? "true" : "false");
+        }
+        catch (Exception)
+        {
+            // JS unavailable; preference just won't persist.
+        }
+        StateHasChanged();
+    }
+}

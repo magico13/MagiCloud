@@ -1,8 +1,10 @@
-﻿@inherits LayoutComponentBase
+﻿@using MagiCloud.Services
+@inject ThemeService ThemeService
+@inherits LayoutComponentBase
 
 <Layout>
     <Layout>
-        <LayoutHeader Background="Background.Primary">
+        <LayoutHeader Background="@(ThemeService.IsDarkMode ? Background.Dark : Background.Primary)" Class="app-header">
             <Heading Color="TextColor.White">
                 <Container>
                     <Span>
@@ -12,6 +14,7 @@
                         <AuthorizeView><Authorized>
                             <Anchor To="/admin" TextColor=TextColor.White Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.Cog" IconStyle="IconStyle.Solid"/></Anchor>
                         </Authorized></AuthorizeView>
+                        <ThemeToggle />
                         <LoginDisplay />
                     </Span>
                 </Container>
@@ -24,3 +27,17 @@
         </LayoutContent>
     </Layout>
 </Layout>
+
+@code {
+    protected override void OnInitialized()
+    {
+        ThemeService.Changed += OnThemeChanged;
+    }
+
+    private void OnThemeChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        ThemeService.Changed -= OnThemeChanged;
+    }
+}

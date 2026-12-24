@@ -1,3 +1,6 @@
+@using MagiCloud.Services
+@inject ThemeService ThemeService
+
 <CascadingAuthenticationState>
     <Blazorise.ThemeProvider Theme="@theme">
         <Router AppAssembly="@typeof(App).Assembly">
@@ -29,4 +32,24 @@
         //    // other
         //}
     };
+
+    protected override void OnInitialized()
+    {
+        ThemeService.Changed += OnThemeChanged;
+    }
+
+    private void OnThemeChanged() => InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await ThemeService.RestoreAsync();
+        }
+    }
+
+    public void Dispose()
+    {
+        ThemeService.Changed -= OnThemeChanged;
+    }
 }

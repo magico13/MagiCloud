@@ -146,3 +146,7 @@ video::-webkit-media-text-track-container {
 .viewer-link:hover {
     text-decoration: underline;
 }
+
+[data-bs-theme="dark"] .app-header {
+    background-color: #6e1f1f !important;
+}

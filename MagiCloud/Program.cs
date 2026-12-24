@@ -140,6 +140,7 @@ if (!string.IsNullOrWhiteSpace(assistantSettings.OpenAIKey)
         return new ResponsesClient(new NoAuthenticationPolicy(), options);
     });
     builder.Services.AddScoped<IChatCompletionService, ChatGPTCompletionService>();
+    builder.Services.AddScoped<ThemeService>();
 }
 
 // Add text extraction abilities
