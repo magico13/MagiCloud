@@ -41,7 +41,7 @@ else
     {
         <Paragraph>@ForbiddenMessage</Paragraph>
     }
-    <Card>
+    <Card Class="chat-card">
         <CardBody>
             @foreach(var item in Chat.ConversationHistory.Skip(1)) @* Skip system message *@
             {
