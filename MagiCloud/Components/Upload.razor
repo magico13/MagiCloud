@@ -13,13 +13,13 @@
 <Heading Size=HeadingSize.Is3>Upload Files</Heading>
 
 <FilePicker @ref=filePicker Multiple Upload=OnFileUpload ShowMode=FilePickerShowMode.List MaxChunkSize=Constants.UPLOAD_CHUNK_SIZE MaxFileSize=maxFileSize Ended=OnEnded Changed=OnFilesChanged/>
-<Button Loading=RemoteDownloadInProgress Disabled=RemoteDownloadInProgress Color=Color.Primary Clicked=OpenRemoteDownloadModal>Remote Download</Button>
+<Button Loading=RemoteDownloadInProgress Disabled=RemoteDownloadInProgress Color=Color.Primary Clicked=OpenRemoteDownloadModal>Remote Upload</Button>
 
 <Modal @ref=remoteDownloadModal>
     <ModalContent Centered>
         <Form>
             <ModalHeader>
-                <ModalTitle>Remote Download</ModalTitle>
+                <ModalTitle>Remote Upload</ModalTitle>
                 <CloseButton />
             </ModalHeader>
             <ModalBody>
