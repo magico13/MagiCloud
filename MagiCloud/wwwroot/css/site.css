@@ -150,3 +150,48 @@ video::-webkit-media-text-track-container {
 [data-bs-theme="dark"] .app-header {
     background-color: #6e1f1f !important;
 }
+
+/* Dark mode: swap Bootstrap's blue primary for a warm burnt orange to
+   match the deep-red header. Blazorise components mostly render Bootstrap
+   classes, so overriding the variables recolors buttons, links, and
+   focus rings in one place. */
+[data-bs-theme="dark"] {
+    --bs-primary: #c2542b;
+    --bs-primary-rgb: 194, 84, 43;
+    --bs-link-color: #e59a55;
+    --bs-link-color-rgb: 229, 154, 85;
+    --bs-link-hover-color: #f0b27a;
+    --bs-info: #d9a441;
+    --bs-info-rgb: 217, 164, 65;
+    --bs-focus-ring-color: rgba(194, 84, 43, .25);
+}
+
+[data-bs-theme="dark"] .btn-primary {
+    --bs-btn-bg: #c2542b;
+    --bs-btn-border-color: #c2542b;
+    --bs-btn-hover-bg: #a84724;
+    --bs-btn-hover-border-color: #a84724;
+    --bs-btn-active-bg: #96401f;
+    --bs-btn-active-border-color: #96401f;
+    --bs-btn-disabled-bg: #c2542b;
+    --bs-btn-disabled-border-color: #c2542b;
+}
+
+[data-bs-theme="dark"] a,
+[data-bs-theme="dark"] .btn-link {
+    color: #e59a55;
+}
+
+/* Selected DataGrid rows use .table-primary (now orange in dark mode);
+   Bootstrap's tinted cell background and dark text are unreadable on it. */
+[data-bs-theme="dark"] tr.table-primary,
+[data-bs-theme="dark"] tr.table-primary > td {
+    --bs-table-bg: #c2542b;
+    background-color: #c2542b;
+    color: #fff;
+}
+
+[data-bs-theme="dark"] tr.table-primary a,
+[data-bs-theme="dark"] tr.table-primary .btn {
+    color: #fff;
+}

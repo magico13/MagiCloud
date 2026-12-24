@@ -24,21 +24,36 @@
 </CascadingAuthenticationState>
 
 @code {
-    private Theme theme = new Theme
-    {
-        //ColorOptions = new ThemeColorOptions
-        //{
-        //    Primary = "#33376a"
-        //    // other
-        //}
-    };
+    private Theme theme = new();
 
     protected override void OnInitialized()
     {
         ThemeService.Changed += OnThemeChanged;
+        ApplyTheme();
     }
 
-    private void OnThemeChanged() => InvokeAsync(StateHasChanged);
+    private void OnThemeChanged()
+    {
+        ApplyTheme();
+        InvokeAsync(StateHasChanged);
+    }
+
+    // Dark mode uses a warm palette (burnt orange primary, amber links/info)
+    // to match the deep-red header instead of Bootstrap's default blue.
+    private void ApplyTheme()
+    {
+        theme = new Theme
+        {
+            ColorOptions = ThemeService.IsDarkMode
+                ? new ThemeColorOptions
+                {
+                    Primary = "#c2542b",
+                    Info = "#d9a441",
+                    Link = "#e59a55",
+                }
+                : null,
+        };
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

@@ -184,8 +184,8 @@ else
                     @if (context.Item.BackingObject is not null)
                     {
                         <Dropdown EndAligned>
-                            <DropdownToggle Color="Color.Light">
-                                <Icon Name="IconName.MoreHorizontal" />
+                            <DropdownToggle Ghost>
+                                <Icon Name="IconName.MoreVertical" />
                             </DropdownToggle>
                             <DropdownMenu>
                                 <DropdownItem Clicked="@(() => RenameItem(context.Item))">
