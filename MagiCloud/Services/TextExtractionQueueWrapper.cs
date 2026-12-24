@@ -1,4 +1,5 @@
 ﻿using MagiCommon.Models;
+using System.Collections.Generic;
 
 namespace MagiCloud.Services;
 
@@ -14,7 +15,8 @@ public class TextExtractionQueueWrapper
         TextExtractionQueue = queueService;
     }
 
-    public void AddFileToQueue(string fileId) => TextExtractionQueue.AddMessage(fileId);
+    public bool AddFileToQueue(string fileId) => TextExtractionQueue.AddMessage(fileId);
     public Message<string> PopMessage() => TextExtractionQueue.PopMessage();
-    internal void AddMessage(Message<string> message) => TextExtractionQueue.AddMessage(message);
+    public IReadOnlyList<Message<string>> Snapshot() => TextExtractionQueue.Snapshot();
+    internal bool AddMessage(Message<string> message) => TextExtractionQueue.AddMessage(message);
 }

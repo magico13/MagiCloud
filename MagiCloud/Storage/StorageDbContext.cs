@@ -8,6 +8,7 @@ public class StorageDbContext(DbContextOptions<StorageDbContext> options) : DbCo
 {
     public DbSet<ElasticFileInfo> Files => Set<ElasticFileInfo>();
     public DbSet<ElasticFolder> Folders => Set<ElasticFolder>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -31,6 +32,14 @@ public class StorageDbContext(DbContextOptions<StorageDbContext> options) : DbCo
                 v => new DateTimeOffset(v, TimeSpan.Zero));
             entity.HasIndex(e => new { e.UserId, e.IsDeleted });
             entity.HasIndex(e => new { e.ParentId, e.IsDeleted });
+        });
+
+        modelBuilder.Entity<AppSetting>(entity =>
+        {
+            entity.ToTable("AppSettings");
+            entity.HasKey(e => e.Key);
+            entity.Property(e => e.Key).HasMaxLength(128).IsUnicode(false);
+            entity.Property(e => e.Value).HasMaxLength(1024).IsUnicode(false);
         });
 
         modelBuilder.Entity<ElasticFolder>(entity =>

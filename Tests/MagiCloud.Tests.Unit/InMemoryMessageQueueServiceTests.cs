@@ -36,6 +36,39 @@ public class InMemoryMessageQueueServiceTests
     }
 
     [Fact]
+    public void AddMessage_SameContentTwice_QueuesOnlyOnce()
+    {
+        var queue = new InMemoryMessageQueueService<string>();
+
+        queue.AddMessage("file-1").Should().BeTrue();
+        queue.AddMessage("file-1").Should().BeFalse();
+
+        queue.Snapshot().Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void AddMessage_AfterPop_AllowsSameContentAgain()
+    {
+        var queue = new InMemoryMessageQueueService<string>();
+        queue.AddMessage("file-1");
+        queue.PopMessage();
+
+        queue.AddMessage("file-1").Should().BeTrue();
+        queue.Snapshot().Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void AddMessage_DistinctContents_AllQueuedInOrder()
+    {
+        var queue = new InMemoryMessageQueueService<string>();
+
+        queue.AddMessage("file-1").Should().BeTrue();
+        queue.AddMessage("file-2").Should().BeTrue();
+
+        queue.Snapshot().Select(m => m.Content).Should().Equal("file-1", "file-2");
+    }
+
+    [Fact]
     public void PopMessage_AfterVisibilityTimeoutExpires_ReturnsMessage()
     {
         var queue = new InMemoryMessageQueueService<string>();

@@ -5,6 +5,7 @@ using MagiCloud.Areas.Identity;
 using MagiCloud.Configuration;
 using MagiCloud.DataManager;
 using MagiCloud.Db;
+using MagiCloud.Middleware;
 using MagiCloud.Services;
 using MagiCloud.Services.ChatServices;
 using MagiCloud.Storage;
@@ -104,6 +105,7 @@ builder.Services.AddDbContextFactory<StorageDbContext>(
     ServiceLifetime.Singleton);
 builder.Services.AddSingleton<IStorageFileRepository, StorageFileRepository>();
 builder.Services.AddSingleton<IStorageFolderRepository, StorageFolderRepository>();
+builder.Services.AddSingleton<AppSettingsService>();
 builder.Services.AddSingleton<StorageManager>();
 builder.Services.AddSingleton<IDataManager, FileSystemDataManager>();
 builder.Services.AddSingleton<IHashService, HashService>();
@@ -202,6 +204,8 @@ else
 //app.UseHttpsRedirection();
 
 app.UseStaticFiles();
+
+app.UseMiddleware<RegistrationGateMiddleware>();
 
 app.UseRouting();
 

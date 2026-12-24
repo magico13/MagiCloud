@@ -1,12 +1,14 @@
 ﻿using MagiCommon.Models;
+using System.Collections.Generic;
 
 namespace MagiCloud.Services
 {
     public interface IMessageQueueService<T>
     {
-        void AddMessage(T message);
-        void AddMessage(Message<T> message);
+        bool AddMessage(T message);
+        bool AddMessage(Message<T> message);
         Message<T> PopMessage();
         Message<T> PeekMessage();
+        IReadOnlyList<Message<T>> Snapshot();
     }
 }

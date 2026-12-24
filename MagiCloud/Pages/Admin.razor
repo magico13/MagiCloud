@@ -1,0 +1,416 @@
+@page "/admin"
+@using Humanizer
+@using MagiCloud.Configuration
+@using MagiCloud.Db
+@using MagiCloud.Services
+@using MagiCloud.Storage
+@using MagiCommon.Extensions
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Options
+@using System.Linq
+@using System.Net.Http.Json
+@using System.Text.Json.Serialization
+@using System.Threading
+
+@attribute [Authorize]
+
+@inject ApplicationDbContext IdentityDb
+@inject IDbContextFactory<StorageDbContext> StorageDbFactory
+@inject AppSettingsService AppSettings
+@inject TextExtractionQueueWrapper ExtractionQueue
+@inject IOptions<ExtractionSettings> ExtractionSettings
+@inject IHttpClientFactory HttpClientFactory
+
+<h2>Admin</h2>
+
+@if (!IsAdmin)
+{
+    <Paragraph>Only the MagiCloud admin can access registration, service health, and other users' statistics.</Paragraph>
+}
+<Div Class="admin-grid">
+    @if (!IsAdmin)
+    {
+        <Card>
+            <CardBody>
+                <Heading Size="HeadingSize.Is5">Your Usage</Heading>
+                @if (SelfStats is null)
+                {
+                    <Paragraph>Loading...</Paragraph>
+                }
+                else
+                {
+                    <Paragraph>Files: <b>@SelfStats.FileCount</b> (includes deleted files)</Paragraph>
+                    <Paragraph>Storage used: <b>@SelfStats.TotalSize.Bytes().Humanize()</b></Paragraph>
+                }
+            </CardBody>
+        </Card>
+    }
+    @if (IsAdmin)
+    {
+        <Card>
+            <CardBody>
+                <Heading Size="HeadingSize.Is5">Registration</Heading>
+                <Paragraph>
+                    New account registration is <b>@(RegistrationEnabled ? "enabled" : "disabled")</b>.
+                </Paragraph>
+                <Button Color="@(RegistrationEnabled ? Color.Danger : Color.Success)" Clicked="ToggleRegistrationAsync">
+                    @(RegistrationEnabled ? "Disable registration" : "Enable registration")
+                </Button>
+            </CardBody>
+        </Card>
+
+        <Card>
+            <CardBody>
+                <Heading Size="HeadingSize.Is5">Text Extraction Services</Heading>
+                @if (ServiceHealth is null)
+                {
+                    <Paragraph>Checking services...</Paragraph>
+                }
+                else if (!ServiceHealth.Any())
+                {
+                    <Paragraph>No extraction services configured.</Paragraph>
+                }
+                else
+                {
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHeaderCell>Endpoint</TableHeaderCell>
+                                <TableHeaderCell>Status</TableHeaderCell>
+                                <TableHeaderCell>OCR</TableHeaderCell>
+                                <TableHeaderCell>Audio</TableHeaderCell>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            @foreach (var service in ServiceHealth)
+                            {
+                                <TableRow>
+                                    <TableRowCell>@service.Endpoint</TableRowCell>
+                                    <TableRowCell>@service.Status</TableRowCell>
+                                    <TableRowCell>@(service.Reachable ? (service.SupportsOCR ? "Yes" : "No") : "—")</TableRowCell>
+                                    <TableRowCell>@(service.Reachable ? (service.SupportsAudioTranscription ? "Yes" : "No") : "—")</TableRowCell>
+                                </TableRow>
+                            }
+                        </TableBody>
+                    </Table>
+                }
+            </CardBody>
+        </Card>
+    }
+
+    <Card>
+        <CardBody>
+            <Heading Size="HeadingSize.Is5">Re-process Files</Heading>
+                <Field>
+                    <Check TValue="bool" @bind-Checked="ReprocessForce">Force re-extraction</Check>
+                </Field>
+                <Field>
+                    <FieldLabel>MIME types (optional, semicolon-separated)</FieldLabel>
+                    <TextInput @bind-Value="ReprocessMimeTypes" Placeholder="image/png;image/jpeg" />
+                </Field>
+                <Button Color="Color.Primary" Clicked="ReprocessAsync" Disabled="Reprocessing">
+                    @(Reprocessing ? "Queueing..." : "Queue re-processing")
+                </Button>
+                @if (ReprocessMessage is not null)
+                {
+                    <Paragraph>@ReprocessMessage</Paragraph>
+                }
+            </CardBody>
+        </Card>
+
+        <Card>
+            <CardBody>
+                <Heading Size="HeadingSize.Is5">Processing Queue</Heading>
+                <Paragraph>
+                    @(QueueCount == 0 ? "No files are waiting for text extraction." : $"{QueueCount} file(s) waiting for text extraction.")
+                </Paragraph>
+                @if (QueuePreview.Count > 0)
+                {
+                    <UnorderedList>
+                        @foreach (var name in QueuePreview)
+                        {
+                            <UnorderedListItem>@name</UnorderedListItem>
+                        }
+                    </UnorderedList>
+                    @if (QueueCount > QueuePreview.Count)
+                    {
+                        <Paragraph>... and @(QueueCount - QueuePreview.Count) more</Paragraph>
+                    }
+                }
+                <Button Color="Color.Secondary" Clicked="LoadQueueAsync">Refresh queue</Button>
+            </CardBody>
+        </Card>
+
+    @if (IsAdmin)
+    {
+        <Card Class="admin-grid-wide">
+            <CardBody>
+                <Heading Size="HeadingSize.Is5">Registered Users</Heading>
+                @if (Users is null)
+                {
+                    <Paragraph>Loading users...</Paragraph>
+                }
+                else
+                {
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHeaderCell>Email</TableHeaderCell>
+                                <TableHeaderCell>Confirmed</TableHeaderCell>
+                                <TableHeaderCell>Files</TableHeaderCell>
+                                <TableHeaderCell>Storage Used</TableHeaderCell>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            @foreach (var user in Users)
+                            {
+                                <TableRow>
+                                    <TableRowCell>@user.Email</TableRowCell>
+                                    <TableRowCell>@(user.EmailConfirmed ? "Yes" : "No")</TableRowCell>
+                                    <TableRowCell>@user.FileCount</TableRowCell>
+                                    <TableRowCell>@user.TotalSize.Bytes().Humanize()</TableRowCell>
+                                </TableRow>
+                            }
+                        </TableBody>
+                    </Table>
+                }
+            </CardBody>
+        </Card>
+    }
+</Div>
+
+<style>
+    .admin-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+    }
+    .admin-grid-wide {
+        grid-column: 1 / -1;
+    }
+    .admin-grid .card-body {
+        padding: 0.75rem 1rem;
+    }
+    .admin-grid h4 {
+        margin-bottom: 0.5rem;
+    }
+    .admin-grid p {
+        margin-bottom: 0.5rem;
+    }
+    @@media (max-width: 768px) {
+        .admin-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+@code {
+    private bool IsAdmin { get; set; }
+    private string CurrentUserId { get; set; }
+    private UserStats SelfStats { get; set; }
+    private bool RegistrationEnabled { get; set; }
+    private List<UserStats> Users { get; set; }
+    private List<ServiceHealthEntry> ServiceHealth { get; set; }
+    private CancellationTokenSource QueueRefreshCts { get; set; }
+
+    private bool ReprocessForce { get; set; }
+    private string ReprocessMimeTypes { get; set; }
+    private bool Reprocessing { get; set; }
+    private string ReprocessMessage { get; set; }
+    private int QueueCount { get; set; }
+    private List<string> QueuePreview { get; set; } = new();
+
+    private sealed record UserStats(string Email, bool EmailConfirmed, int FileCount, long TotalSize);
+    private sealed record ServiceHealthEntry(string Endpoint, bool Reachable, string Status, bool SupportsOCR, bool SupportsAudioTranscription);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        CurrentUserId = authState.User.GetUserId();
+        IsAdmin = await AdminAccess.IsAdminAsync(IdentityDb, CurrentUserId);
+        if (IsAdmin)
+        {
+            await LoadAdminAsync();
+        }
+        else
+        {
+            await LoadSelfStatsAsync();
+        }
+        await LoadQueueAsync();
+        StartQueueAutoRefresh();
+    }
+
+    private async Task LoadAdminAsync()
+    {
+        RegistrationEnabled = await AppSettings.IsRegistrationEnabledAsync();
+
+        var users = await IdentityDb.Users
+            .OrderBy(u => u.Email)
+            .Select(u => new { u.Id, u.Email, u.EmailConfirmed })
+            .ToListAsync();
+
+        await using var storageDb = await StorageDbFactory.CreateDbContextAsync();
+        var stats = await storageDb.Files
+            .GroupBy(f => f.UserId)
+            .Select(g => new { UserId = g.Key, Count = g.Count(), Total = g.Sum(f => f.Size) })
+            .ToListAsync();
+        var statsByUser = stats.ToDictionary(s => s.UserId);
+
+        Users = users.Select(u => new UserStats(
+            u.Email ?? string.Empty,
+            u.EmailConfirmed,
+            statsByUser.TryGetValue(u.Id, out var s) ? s.Count : 0,
+            statsByUser.TryGetValue(u.Id, out var t) ? t.Total : 0L)).ToList();
+
+        ServiceHealth = new List<ServiceHealthEntry>();
+        foreach (var endpoint in ExtractionSettings.Value.GogglesAPIEndpoints ?? [])
+        {
+            ServiceHealth.Add(await CheckServiceAsync(endpoint));
+        }
+    }
+
+    private async Task LoadSelfStatsAsync()
+    {
+        await using var storageDb = await StorageDbFactory.CreateDbContextAsync();
+        var stats = await storageDb.Files
+            .Where(f => f.UserId == CurrentUserId)
+            .Select(f => new { f.Size })
+            .ToListAsync();
+        SelfStats = new UserStats(string.Empty, true, stats.Count, stats.Sum(s => s.Size));
+    }
+
+    private void StartQueueAutoRefresh()
+    {
+        QueueRefreshCts = new CancellationTokenSource();
+        _ = RefreshQueuePeriodicallyAsync(QueueRefreshCts.Token);
+    }
+
+    private async Task RefreshQueuePeriodicallyAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), token);
+                await LoadQueueAsync();
+                StateHasChanged();
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        QueueRefreshCts?.Cancel();
+        QueueRefreshCts?.Dispose();
+    }
+
+    private async Task LoadQueueAsync()
+    {
+        var queued = ExtractionQueue.Snapshot();
+        QueueCount = queued.Count;
+        QueuePreview = new List<string>();
+        if (queued.Count == 0)
+        {
+            return;
+        }
+        await using var storageDb = await StorageDbFactory.CreateDbContextAsync();
+        var queuedIds = queued.Select(q => q.Content).ToList();
+        var files = await storageDb.Files
+            .Where(f => queuedIds.Contains(f.Id))
+            .Select(f => new { f.Id, f.Name, f.Extension, f.MimeType, f.UserId })
+            .ToListAsync();
+        var fileById = files.ToDictionary(f => f.Id);
+        QueuePreview = queued
+            .Take(10)
+            .Select(q => fileById.TryGetValue(q.Content, out var file)
+                ? (file.UserId == CurrentUserId ? $"{file.Name}.{file.Extension}" : $"{q.Content} ({file.MimeType})")
+                : q.Content)
+            .ToList();
+    }
+
+    private async Task<ServiceHealthEntry> CheckServiceAsync(string endpoint)
+    {
+        try
+        {
+            using var client = HttpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(5);
+            var response = await client.GetAsync(new Uri(new Uri(endpoint), "api/status"));
+            if (!response.IsSuccessStatusCode)
+            {
+                return new(endpoint, false, $"HTTP {(int)response.StatusCode}", false, false);
+            }
+            var status = await response.Content.ReadFromJsonAsync<GogglesStatus>();
+            return new(endpoint, true, status?.Status ?? "Ok", status?.SupportsOCR ?? false, status?.SupportsAudioTranscription ?? false);
+        }
+        catch (Exception)
+        {
+            return new(endpoint, false, "Unreachable", false, false);
+        }
+    }
+
+    private sealed class GogglesStatus
+    {
+        [JsonPropertyName("status")]
+        public string Status { get; set; }
+        [JsonPropertyName("supportsOCR")]
+        public bool SupportsOCR { get; set; }
+        [JsonPropertyName("supportsAudioTranscription")]
+        public bool SupportsAudioTranscription { get; set; }
+    }
+
+    private async Task ReprocessAsync()
+    {
+        Reprocessing = true;
+        ReprocessMessage = null;
+        try
+        {
+            var mimeTypes = string.IsNullOrWhiteSpace(ReprocessMimeTypes)
+                ? null
+                : ReprocessMimeTypes.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            await using var storageDb = await StorageDbFactory.CreateDbContextAsync();
+            var query = storageDb.Files.Where(f => !f.IsDeleted && f.UserId == CurrentUserId);
+            if (!ReprocessForce)
+            {
+                query = query.Where(f => string.IsNullOrWhiteSpace(f.Text));
+            }
+            if (mimeTypes is not null)
+            {
+                query = query.Where(f => mimeTypes.Contains(f.MimeType));
+            }
+            var files = await query.Select(f => f.Id).ToListAsync();
+            var queuedCount = 0;
+            foreach (var fileId in files)
+            {
+                if (ExtractionQueue.AddFileToQueue(fileId))
+                {
+                    queuedCount++;
+                }
+            }
+            ReprocessMessage = $"Queued {queuedCount} file(s) for text extraction.";
+            await LoadQueueAsync();
+        }
+        catch (Exception ex)
+        {
+            ReprocessMessage = $"Failed to queue files: {ex.Message}";
+        }
+        finally
+        {
+            Reprocessing = false;
+        }
+    }
+
+    private async Task ToggleRegistrationAsync()
+    {
+        await AppSettings.SetRegistrationEnabledAsync(!RegistrationEnabled);
+        await LoadAdminAsync();
+    }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
+}
