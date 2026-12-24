@@ -1,0 +1,154 @@
+@page "/folder/{Id}"
+@using Humanizer
+@using MagiCloud.Storage
+@using MagiCommon.Extensions
+@using MagiCommon.Models
+@using Microsoft.Extensions.Logging
+
+@inject IStorageFolderRepository Folders
+@inject ILogger<SharedFolder> Logger
+
+@if (Folder is not null)
+{
+    <Heading Size="HeadingSize.Is2">@Folder.Name</Heading>
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            @foreach (var crumb in Breadcrumb)
+            {
+                if (crumb.IsCurrent)
+                {
+                    <li class="breadcrumb-item active" aria-current="page">@crumb.Name</li>
+                }
+                else
+                {
+                    <li class="breadcrumb-item"><a href="/folder/@crumb.Id?root=@RootId">@crumb.Name</a></li>
+                }
+            }
+        </ol>
+    </nav>
+
+    @if (Subfolders.Any() || Files.Any())
+    {
+        <Table>
+            <TableHeader>
+                <TableRow>
+                    <TableHeaderCell>Name</TableHeaderCell>
+                    <TableHeaderCell>Type</TableHeaderCell>
+                    <TableHeaderCell>Size</TableHeaderCell>
+                    <TableHeaderCell>Last Updated</TableHeaderCell>
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                @foreach (var subfolder in Subfolders)
+                {
+                    <TableRow>
+                        <TableRowCell><a href="/folder/@subfolder.Id?root=@RootId"><Icon Name="IconName.Folder" /> @subfolder.Name</a></TableRowCell>
+                        <TableRowCell>Folder</TableRowCell>
+                        <TableRowCell></TableRowCell>
+                        <TableRowCell>@subfolder.LastUpdated.LocalDateTime.ToString("g")</TableRowCell>
+                    </TableRow>
+                }
+                @foreach (var file in Files)
+                {
+                    <TableRow>
+                        <TableRowCell><a href="/view/@file.Id">@file.GetFileName()</a></TableRowCell>
+                        <TableRowCell>@file.MimeType</TableRowCell>
+                        <TableRowCell>@file.Size.Bytes().Humanize()</TableRowCell>
+                        <TableRowCell>@file.LastUpdated.LocalDateTime.ToString("g")</TableRowCell>
+                    </TableRow>
+                }
+            </TableBody>
+        </Table>
+    }
+    else
+    {
+        <Paragraph>No public files in this folder.</Paragraph>
+    }
+}
+else if (Loaded)
+{
+    <Heading Size="HeadingSize.Is1">Not Found</Heading>
+    <Paragraph>This folder is not shared, or does not exist.</Paragraph>
+}
+else
+{
+    <Paragraph>Loading...</Paragraph>
+}
+
+@code {
+    [Parameter]
+    public string Id { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string Root { get; set; }
+
+    private string RootId => string.IsNullOrWhiteSpace(Root) ? Id : Root;
+    private ElasticFolder Folder { get; set; }
+    private List<ElasticFolder> Subfolders { get; set; } = new();
+    private List<ElasticFileInfo> Files { get; set; } = new();
+    private List<Crumb> Breadcrumb { get; set; } = new();
+    private bool Loaded { get; set; }
+
+    private sealed record Crumb(string Id, string Name, bool IsCurrent);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Folder = null;
+        Subfolders = new();
+        Files = new();
+        Breadcrumb = new();
+        Loaded = false;
+
+        if (!string.IsNullOrWhiteSpace(Id) && !string.IsNullOrWhiteSpace(RootId))
+        {
+            await PopulateAsync();
+        }
+        Loaded = true;
+    }
+
+    private async Task PopulateAsync()
+    {
+        var (access, folder) = await Folders.GetFolderAsync(string.Empty, Id);
+        if (access != FileAccessResult.ReadOnly || folder is null || folder.IsDeleted)
+        {
+            Logger.LogWarning("Shared folder {FolderId} denied: {Access}", Id, access);
+            return;
+        }
+
+        // Build the breadcrumb from the current folder up to the shared
+        // root, verifying every ancestor on the way is public so a crafted
+        // URL cannot escape the shared subtree.
+        var chain = new List<ElasticFolder> { folder };
+        var cursor = folder;
+        while (!string.Equals(cursor.Id, RootId, StringComparison.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(cursor.ParentId))
+            {
+                Logger.LogWarning("Shared folder {FolderId} is not under root {RootId}.", Id, RootId);
+                return;
+            }
+            var parent = await Folders.GetFolderByIdAsync(cursor.ParentId);
+            if (parent is null || !parent.IsPublic || parent.IsDeleted)
+            {
+                Logger.LogWarning("Shared folder {FolderId} has a non-public ancestor.", Id);
+                return;
+            }
+            chain.Add(parent);
+            cursor = parent;
+        }
+
+        Folder = folder;
+        Breadcrumb = chain
+            .AsEnumerable()
+            .Reverse()
+            .Select((f, i) => new Crumb(f.Id, f.Name, i == chain.Count - 1))
+            .ToList();
+
+        Subfolders = (await Folders.GetFoldersInFolderAsync(Id))
+            .Where(f => f.IsPublic && !f.IsDeleted)
+            .ToList();
+        Files = (await Folders.GetFilesInFolderAsync(Id))
+            .Where(f => f.IsPublic)
+            .ToList();
+    }
+}
