@@ -61,14 +61,31 @@
     </Alert>
 }
 
-@if (CutItemInfo is not null)
+@if (CutItems.Count > 0)
 {
     <Div Class="cut-bar" Padding="Padding.Is2" Margin="Margin.Is0.FromBottom.Is3" Flex=Flex.JustifyContent.Between.AlignItems.Center>
+        <Div>
+            <Icon Name="IconName.Cut" />
+            @if (CutItems.Count == 1)
+            {
+                @: Moving <b>@CutItems[0].DisplayName</b> to <b>@(CurrentFolder?.Name ?? "Home")</b>
+            }
+            else if (CutItems.Count <= 5)
+            {
+                @: Moving into <b>@(CurrentFolder?.Name ?? "Home")</b>:
+                <br />
+                @foreach (var item in CutItems)
+                {
+                    <div>@item.DisplayName</div>
+                }
+            }
+            else
+            {
+                @: Moving <b>@CutItems.Count items</b> into <b>@(CurrentFolder?.Name ?? "Home")</b>
+            }
+        </Div>
         <Span>
-            <Icon Name="IconName.Cut" /> Moving <b>@CutItemInfo.DisplayName</b> to <b>@(CurrentFolder?.Name ?? "Home")</b>
-        </Span>
-        <Span>
-            <Button Color=Color.Primary Clicked=PasteCutItem Margin="Margin.Is0.FromEnd.Is2"> Paste here </Button>
+            <Button Color=Color.Primary Clicked=PasteCutItems Margin="Margin.Is0.FromEnd.Is2"> Paste here </Button>
             <Button Color=Color.Secondary Clicked=CancelCut> Cancel </Button>
         </Span>
     </Div>
@@ -330,7 +347,7 @@ else
     private FileWrapper _renameTarget;
 
     private sealed record CutSelection(string Id, string DisplayName, bool IsFolder);
-    private CutSelection CutItemInfo { get; set; }
+    private List<CutSelection> CutItems { get; set; } = new();
 
     private void NewFolderValidatorsChanged(ValidationsStatusChangedEventArgs e)
     {
@@ -515,36 +532,54 @@ else
         {
             return;
         }
-        CutItemInfo = new CutSelection(
-            wrapper.BackingObject.Id,
-            wrapper.BackingObject is ElasticFileInfo file ? file.GetFileName() : wrapper.BackingObject.Name,
-            wrapper.BackingObject is ElasticFolder);
+        var existing = CutItems.FindIndex(c => c.Id == wrapper.BackingObject.Id);
+        if (existing >= 0)
+        {
+            CutItems.RemoveAt(existing);
+        }
+        else
+        {
+            CutItems.Add(new CutSelection(
+                wrapper.BackingObject.Id,
+                wrapper.BackingObject is ElasticFileInfo file ? file.GetFileName() : wrapper.BackingObject.Name,
+                wrapper.BackingObject is ElasticFolder));
+        }
         StateHasChanged();
     }
 
     private void CancelCut()
     {
-        CutItemInfo = null;
+        CutItems.Clear();
         StateHasChanged();
     }
 
-    private async Task PasteCutItem()
+    private async Task PasteCutItems()
     {
-        if (CutItemInfo is null)
+        if (CutItems.Count == 0)
         {
             return;
         }
-        var moved = CutItemInfo.IsFolder
-            ? await Storage.MoveFolderAsync(UserId, CutItemInfo.Id, CurrentFolder?.Id)
-            : await Storage.MoveFileAsync(UserId, CutItemInfo.Id, CurrentFolder?.Id);
-        if (moved)
+        var failed = new List<CutSelection>();
+        foreach (var item in CutItems.ToList())
         {
-            CutItemInfo = null;
+            var moved = item.IsFolder
+                ? await Storage.MoveFolderAsync(UserId, item.Id, CurrentFolder?.Id)
+                : await Storage.MoveFileAsync(UserId, item.Id, CurrentFolder?.Id);
+            if (!moved)
+            {
+                failed.Add(item);
+                Logger.LogWarning("Move of {Id} into folder {FolderId} failed", item.Id, CurrentFolder?.Id ?? "(root)");
+            }
+        }
+        CutItems = failed;
+        if (failed.Count == 0)
+        {
             await FilterToFolder(CurrentFolder, 1000);
         }
         else
         {
-            Logger.LogWarning("Move of {Id} into folder {FolderId} failed", CutItemInfo.Id, CurrentFolder?.Id ?? "(root)");
+            ToastService.Warning($"{failed.Count} item{(failed.Count == 1 ? "" : "s")} could not be moved here. They are still selected for moving.");
+            StateHasChanged();
         }
     }
 
