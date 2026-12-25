@@ -1,24 +1,57 @@
 ﻿@using MagiCloud.Services
+@using MagiCloud.Storage
 @inject ThemeService ThemeService
+@inject AppSettingsService AppSettings
+@inject NavigationManager NavigationManager
 @inherits LayoutComponentBase
 
 <Layout>
     <Layout>
         <LayoutHeader Background="@(ThemeService.IsDarkMode ? Background.Dark : Background.Primary)" Class="app-header">
-            <Heading Color="TextColor.White">
-                <Container>
-                    <Span>
-                        <Anchor To="/" TextColor=TextColor.Body Style="text-decoration:none">MagiCloud</Anchor>
+            <Container>
+                <div class="app-header-bar">
+                    <Anchor To="/" Class="app-header-brand" Style="text-decoration:none">MagiCloud</Anchor>
+                    <div class="d-none d-md-flex align-items-center gap-2 ms-auto">
                         <Anchor To="/trash" TextColor=TextColor.Warning Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.TrashAlt" IconStyle="IconStyle.Regular"/></Anchor>
                         <Anchor To="/chat" TextColor=TextColor.White Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.Comments" IconStyle="IconStyle.Regular"/></Anchor>
                         <AuthorizeView><Authorized>
-                            <Anchor To="/admin" TextColor=TextColor.White Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.Cog" IconStyle="IconStyle.Solid"/></Anchor>
+                            <Anchor To="/admin" TextColor=TextColor.White Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.UserCog" IconStyle="IconStyle.Solid"/></Anchor>
                         </Authorized></AuthorizeView>
                         <ThemeToggle />
                         <LoginDisplay />
-                    </Span>
-                </Container>
-            </Heading>
+                    </div>
+                    <button type="button" class="hamburger-btn d-md-none ms-auto" aria-label="Menu" aria-expanded="@MenuOpen" @onclick="() => MenuOpen = !MenuOpen">
+                        <Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.Bars" IconStyle="IconStyle.Solid" />
+                    </button>
+                </div>
+            </Container>
+            @if (MenuOpen)
+            {
+                <div class="mobile-menu">
+                    <AuthorizeView>
+                        <Authorized>
+                            <a class="mobile-menu-item" href="/trash" @onclick="CloseMenu">Trash</a>
+                            <a class="mobile-menu-item" href="/chat" @onclick="CloseMenu">Chat</a>
+                            <a class="mobile-menu-item" href="/admin" @onclick="CloseMenu">Admin</a>
+                            <div class="mobile-menu-item mobile-menu-theme">
+                                <ThemeToggle />
+                                <span>Dark mode</span>
+                            </div>
+                            <a class="mobile-menu-item" href="Identity/Account/Manage" @onclick="CloseMenu">Account</a>
+                            <form method="post" action="Identity/Account/LogOut" class="mobile-menu-form">
+                                <button type="submit" class="mobile-menu-item mobile-menu-button">Log out</button>
+                            </form>
+                        </Authorized>
+                        <NotAuthorized>
+                            @if (RegistrationEnabled)
+                            {
+                                <a class="mobile-menu-item" href="Identity/Account/Register" @onclick="CloseMenu">Register</a>
+                            }
+                            <a class="mobile-menu-item" href="Identity/Account/Login" @onclick="CloseMenu">Log in</a>
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            }
         </LayoutHeader>
         <LayoutContent Background="Background.Body">
             <Container>
@@ -29,15 +62,25 @@
 </Layout>
 
 @code {
-    protected override void OnInitialized()
+    private bool MenuOpen { get; set; }
+    private bool RegistrationEnabled { get; set; } = true;
+
+    protected override async Task OnInitializedAsync()
     {
         ThemeService.Changed += OnThemeChanged;
+        NavigationManager.LocationChanged += OnLocationChanged;
+        RegistrationEnabled = await AppSettings.IsRegistrationEnabledAsync();
     }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => MenuOpen = false;
+
+    private void CloseMenu() => MenuOpen = false;
 
     private void OnThemeChanged() => InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {
         ThemeService.Changed -= OnThemeChanged;
+        NavigationManager.LocationChanged -= OnLocationChanged;
     }
 }

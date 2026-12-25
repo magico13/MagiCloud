@@ -74,6 +74,7 @@
                 }
                 else
                 {
+                    <div class="table-responsive">
                     <Table>
                         <TableHeader>
                             <TableRow>
@@ -95,6 +96,7 @@
                             }
                         </TableBody>
                     </Table>
+                    </div>
                 }
             </CardBody>
         </Card>
@@ -154,6 +156,7 @@
                 }
                 else
                 {
+                    <div class="table-responsive">
                     <Table>
                         <TableHeader>
                             <TableRow>
@@ -175,6 +178,7 @@
                             }
                         </TableBody>
                     </Table>
+                    </div>
                 }
             </CardBody>
         </Card>
@@ -186,6 +190,15 @@
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 1rem;
+    }
+    .admin-grid > * {
+        min-width: 0;
+    }
+    .admin-grid .table-responsive {
+        overflow-x: auto;
+    }
+    .admin-grid td:first-child {
+        overflow-wrap: anywhere;
     }
     .admin-grid-wide {
         grid-column: 1 / -1;

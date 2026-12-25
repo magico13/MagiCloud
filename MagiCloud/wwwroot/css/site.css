@@ -206,3 +206,77 @@ video::-webkit-media-text-track-container {
 [data-bs-theme="dark"] tr.table-primary .btn {
     color: #fff;
 }
+/* File type (3rd grid column): truncate long MIME strings on all sizes,
+   hide entirely on phones where the type is secondary information. */
+.b-datagrid td .mime-type {
+    display: inline-block;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+@media (max-width: 767.98px) {
+    .b-datagrid th:nth-child(3),
+    .b-datagrid td:nth-child(3) {
+        display: none;
+    }
+}
+
+/* Single-row header: brand + actions on desktop, brand + hamburger on phones. */
+.app-header-bar {
+    display: flex;
+    align-items: center;
+    min-height: 3rem;
+    padding: 0.35rem 0;
+    gap: 0.5rem;
+}
+
+.app-header-brand {
+    color: #fff;
+    font-size: 1.25rem;
+    font-weight: 500;
+}
+
+.hamburger-btn {
+    background: none;
+    border: none;
+    color: #fff;
+    font-size: 1.25rem;
+    padding: 0.25rem 0.5rem;
+    cursor: pointer;
+}
+
+.mobile-menu {
+    display: flex;
+    flex-direction: column;
+    padding: 0.5rem 0.75rem 0.75rem;
+}
+
+.mobile-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 0.5rem;
+    color: #fff;
+    text-decoration: none;
+    border: none;
+    background: none;
+    text-align: left;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.mobile-menu-item:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-radius: 0.25rem;
+}
+
+.mobile-menu-form {
+    margin: 0;
+}
+
+.mobile-menu-theme .theme-toggle {
+    padding: 0;
+}

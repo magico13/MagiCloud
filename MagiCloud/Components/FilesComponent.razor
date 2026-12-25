@@ -44,14 +44,10 @@
 </Modal>
 
 <Form>
-    <Fields>
-        <Field ColumnSize=ColumnSize.Is11>
-            <TextInput Placeholder="Search files by name or content..." @bind-Value=SearchQuery />
-        </Field>
-        <Field ColumnSize=ColumnSize.Is1>
-            <Button Color=Color.Primary Clicked=PerformSearch Type=ButtonType.Submit PreventDefaultOnSubmit>Search</Button>
-        </Field>
-    </Fields>
+    <div class="d-flex gap-2">
+        <TextInput Placeholder="Search files by name or content..." @bind-Value=SearchQuery Class="flex-grow-1" Style="min-width: 0;" />
+        <Button Color=Color.Primary Clicked=PerformSearch Type=ButtonType.Submit PreventDefaultOnSubmit Class="flex-shrink-0">Search</Button>
+    </div>
 </Form>
 
 @if (IsSearching)
@@ -155,7 +151,11 @@ else
                     }
                 </DisplayTemplate>
             </DataGridColumn>
-            <DataGridColumn Field="MimeType" Caption="File Type" />
+            <DataGridColumn Field="MimeType" Caption="File Type">
+                <DisplayTemplate>
+                    <span class="mime-type" title="@context.Item.MimeType">@context.Item.MimeType</span>
+                </DisplayTemplate>
+            </DataGridColumn>
             <DataGridColumn Field="LastUpdated" Caption="Last Update">
                 <DisplayTemplate>
                     <Tooltip Text="@(context.Item.LastUpdated?.LocalDateTime.ToString())">
