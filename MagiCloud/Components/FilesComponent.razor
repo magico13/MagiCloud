@@ -53,7 +53,7 @@
 @if (IsSearching)
 {
     <Alert Color=Color.Info Visible>
-        Search results for &quot;@SearchQuery&quot; (@FilesAndFolders?.Count results).
+        Search results for &quot;@ExecutedSearchQuery&quot; (@FilesAndFolders?.Count results).
         <Button Color=Color.Link Clicked=@(() => FilterToFolder(CurrentFolder))>Clear search</Button>
     </Alert>
 }
@@ -192,7 +192,7 @@ else
                                     <Icon Name="IconName.Edit" /> Rename
                                 </DropdownItem>
                                 <DropdownItem Clicked="@(() => CutItem(context.Item))">
-                                    <Icon Name="IconName.Cut" /> Cut
+                                    <Icon Name="IconName.Cut" /> Move
                                 </DropdownItem>
                                 @if (context.Item.BackingObject is ElasticFileInfo)
                                 {
@@ -336,6 +336,7 @@ else
     //}
 
     private string SearchQuery { get; set; }
+    private string ExecutedSearchQuery { get; set; }
     private bool IsSearching { get; set; }
 
     public async Task PerformSearch()
@@ -345,6 +346,7 @@ else
             await FilterToFolder(CurrentFolder);
             return;
         }
+        ExecutedSearchQuery = SearchQuery;
         var results = await Storage.Files.SearchAsync(UserId, SearchQuery);
         FilesAndFolders = results.Select(r => new FileWrapper(r)).ToList();
         IsSearching = true;
@@ -355,6 +357,7 @@ else
     {
         IsSearching = false;
         SearchQuery = null;
+        ExecutedSearchQuery = null;
         if (delay > 0) await Task.Delay(delay);
         var newFilesAndFolders = new List<FileWrapper>();
         var (childFolders, childFiles) = await Storage.GetFolderContentsAsync(UserId, folder?.Id);
