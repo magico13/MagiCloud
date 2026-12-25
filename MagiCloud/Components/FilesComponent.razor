@@ -261,6 +261,28 @@ else
     </ModalContent>
 </Modal>
 
+<Modal @ref=_copyLinkModal>
+    <ModalContent Centered>
+        <ModalHeader>
+            <ModalTitle>Copy link</ModalTitle>
+            <CloseButton />
+        </ModalHeader>
+        <ModalBody>
+            <Field>
+                <FieldLabel>Share link</FieldLabel>
+                <TextInput Value="@_copyLinkUrl" ReadOnly @onfocus="SelectCopyLinkText" />
+            </Field>
+            <Paragraph Margin="Margin.Is3.FromTop.Is0.FromBottom">
+                The clipboard is unavailable in this browser or context. Select the link above and copy it manually, or try again.
+            </Paragraph>
+        </ModalBody>
+        <ModalFooter>
+            <Button Color=Color.Secondary Clicked=@(() => _copyLinkModal.Hide())>Close</Button>
+            <Button Color=Color.Primary Clicked=RetryCopyLink>Copy again</Button>
+        </ModalFooter>
+    </ModalContent>
+</Modal>
+
 @code {
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationStateTask { get; set; }
@@ -300,6 +322,8 @@ else
     private string _newFolderText;
 
     private Modal _renameModal;
+    private Modal _copyLinkModal;
+    private string _copyLinkUrl;
     private Validations _renameValidations;
     private bool _renameValidatorsPassed;
     private string _renameText;
@@ -452,17 +476,36 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Clipboard write failed for {Id}; falling back to prompt", wrapper.BackingObject.Id);
-            try
-            {
-                await JS.InvokeVoidAsync("prompt", "Copy this link:", url);
-                ToastService.Warning("Copy the link from the dialog above.");
-            }
-            catch (Exception)
-            {
-                // JS unavailable; the link is in the log above.
-                ToastService.Error("Could not copy the link. Check the server log for the URL.");
-            }
+            Logger.LogWarning(ex, "Clipboard write failed for {Id}; showing copy modal", wrapper.BackingObject.Id);
+            _copyLinkUrl = url;
+            await _copyLinkModal.Show();
+        }
+    }
+
+    private async Task RetryCopyLink()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _copyLinkUrl);
+            await _copyLinkModal.Hide();
+            ToastService.Success("Link copied to clipboard.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Clipboard retry failed");
+            ToastService.Warning("Clipboard is still unavailable. Select the link above and copy it manually.");
+        }
+    }
+
+    private async Task SelectCopyLinkText(FocusEventArgs e)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("document.querySelector('.modal.show .form-control').select()");
+        }
+        catch (Exception)
+        {
+            // JS unavailable; user can select manually.
         }
     }
 
