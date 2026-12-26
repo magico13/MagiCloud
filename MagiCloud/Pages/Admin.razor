@@ -109,15 +109,15 @@
         <CardBody>
             <Heading Size="HeadingSize.Is5">Re-process Files</Heading>
                 <Field>
-                    <Check TValue="bool" @bind-Checked="ReprocessForce">Force re-extraction</Check>
-                </Field>
-                <Field>
                     <FieldLabel>MIME types (optional, semicolon-separated)</FieldLabel>
                     <TextInput @bind-Value="ReprocessMimeTypes" Placeholder="image/png;image/jpeg" />
                 </Field>
-                <Button Color="Color.Primary" Clicked="ReprocessAsync" Disabled="Reprocessing">
-                    @(Reprocessing ? "Queueing..." : "Queue re-processing")
-                </Button>
+                <div class="control-row">
+                    <Button Color="Color.Primary" Clicked="ReprocessAsync" Disabled="Reprocessing">
+                        @(Reprocessing ? "Queueing..." : "Queue re-processing")
+                    </Button>
+                    <Check TValue="bool" @bind-Checked="ReprocessForce">Force</Check>
+                </div>
                 @if (ReprocessMessage is not null)
                 {
                     <Paragraph>@ReprocessMessage</Paragraph>
@@ -164,8 +164,13 @@
                 }
                 else
                 {
-                    <Paragraph>Latest key version: <b>@EncryptionStatus.LatestVersion</b></Paragraph>
-                    <Button Color="Color.Secondary" Clicked="GenerateKeyAsync">Generate new key</Button>
+                    <div class="control-row">
+                        <span>Latest key version: <b>@EncryptionStatus.LatestVersion</b></span>
+                        <Button Color="Color.Secondary" Disabled="@EncryptionReencrypting" Clicked="GenerateKeyAsync">Generate new key</Button>
+                        <Button Color="Color.Primary" Disabled="@EncryptionReencrypting" Clicked="ReencryptAllAsync">
+                            @(EncryptionReencrypting ? "Re-encrypting..." : "Re-encrypt all")
+                        </Button>
+                    </div>
                     @if (EncryptionStatus.FilesByVersion.Count > 0)
                     {
                         <Paragraph>
@@ -176,9 +181,16 @@
                     {
                         <Paragraph>Plaintext files: <b>@EncryptionStatus.PlaintextFiles</b></Paragraph>
                     }
-                    <Button Color="Color.Primary" Disabled="@EncryptionReencrypting" Clicked="ReencryptAllAsync">
-                        @(EncryptionReencrypting ? "Re-encrypting..." : "Re-encrypt all files to latest key")
-                    </Button>
+                    @if (EncryptionReencrypting && EncryptionProgress is not null)
+                    {
+                        <Paragraph>
+                            Re-encrypting... @EncryptionProgress.Processed of @EncryptionProgress.Total file(s)
+                            (@EncryptionProgress.Rewritten rewritten)
+                        </Paragraph>
+                        <div class="progress" role="progressbar" aria-valuenow="@EncryptionProgressPercent" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: @EncryptionProgressPercent%"></div>
+                        </div>
+                    }
                     @if (!string.IsNullOrWhiteSpace(EncryptionMessage))
                     {
                         <Paragraph Margin="Margin.Is2.FromTop">@EncryptionMessage</Paragraph>
@@ -252,6 +264,13 @@
     .admin-grid p {
         margin-bottom: 0.5rem;
     }
+    .control-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        margin-bottom: 0.5rem;
+    }
     @@media (max-width: 768px) {
         .admin-grid {
             grid-template-columns: 1fr;
@@ -277,6 +296,11 @@
     private EncryptionStatus EncryptionStatus { get; set; }
     private bool EncryptionReencrypting { get; set; }
     private string EncryptionMessage { get; set; }
+    private IDisposable? ReencryptSubscription { get; set; }
+    private ReencryptProgress? EncryptionProgress { get; set; }
+    private int EncryptionProgressPercent => EncryptionProgress is { Total: > 0 }
+        ? (int)Math.Round(100.0 * EncryptionProgress.Processed / EncryptionProgress.Total)
+        : 0;
 
     private sealed record UserStats(string Email, bool EmailConfirmed, int FileCount, long TotalSize);
     private sealed record ServiceHealthEntry(string Endpoint, bool Reachable, string Status, bool SupportsOCR, bool SupportsAudioTranscription);
@@ -290,6 +314,11 @@
         {
             await LoadAdminAsync();
             EncryptionStatus = await ReencryptService.GetStatusAsync();
+            if (ReencryptService.IsReencrypting)
+            {
+                // A pass started elsewhere is still running; reattach to it.
+                SubscribeToReencrypt();
+            }
         }
         else
         {
@@ -365,6 +394,8 @@
     {
         QueueRefreshCts?.Cancel();
         QueueRefreshCts?.Dispose();
+        ReencryptSubscription?.Dispose();
+        ReencryptSubscription = null;
     }
 
     private async Task LoadQueueAsync()
@@ -472,22 +503,42 @@
     {
         EncryptionReencrypting = true;
         EncryptionMessage = null;
-        try
+        EncryptionProgress = null;
+        SubscribeToReencrypt();
+        // A -1 means a pass is already running; the subscription above will
+        // receive its progress and completion, so there is nothing to await.
+        await ReencryptService.ReencryptAllAsync();
+    }
+
+    private void SubscribeToReencrypt()
+    {
+        ReencryptSubscription?.Dispose();
+        EncryptionProgress = ReencryptService.CurrentProgress;
+        ReencryptSubscription = ReencryptService.Subscribe(
+            progress =>
+            {
+                EncryptionProgress = progress;
+                StateHasChanged();
+            },
+            result => OnReencryptCompleted(result));
+    }
+
+    private async void OnReencryptCompleted(ReencryptRunResult result)
+    {
+        EncryptionReencrypting = false;
+        EncryptionProgress = null;
+        if (result.Error is not null)
         {
-            var rewritten = await ReencryptService.ReencryptAllAsync();
-            EncryptionMessage = $"Re-encrypted {rewritten} file(s) to key version {EncryptionStatus?.LatestVersion}.";
-            ToastService.Success(null, EncryptionMessage);
-            EncryptionStatus = await ReencryptService.GetStatusAsync();
-        }
-        catch (Exception ex)
-        {
-            EncryptionMessage = $"Re-encryption failed: {ex.Message}";
+            EncryptionMessage = $"Re-encryption failed: {result.Error.Message}";
             ToastService.Warning(null, EncryptionMessage);
         }
-        finally
+        else
         {
-            EncryptionReencrypting = false;
+            EncryptionMessage = $"Re-encrypted {result.Rewritten} file(s) to key version {EncryptionStatus?.LatestVersion}.";
+            ToastService.Success(null, EncryptionMessage);
         }
+        EncryptionStatus = await ReencryptService.GetStatusAsync();
+        StateHasChanged();
     }
 
     private async Task GenerateKeyAsync()
