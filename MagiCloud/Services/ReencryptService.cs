@@ -152,7 +152,14 @@ public class ReencryptService(
                 }
                 foreach (var subscriber in subscribers)
                 {
-                    subscriber.Report(snapshot);
+                    try
+                    {
+                        subscriber.Report(snapshot);
+                    }
+                    catch
+                    {
+                        // A misbehaving subscriber must not abort the pass.
+                    }
                 }
             }
             logger.LogInformation("Re-encryption pass rewrote {Count} file(s) to key version {Version}.", rewritten, keyRing.LatestVersion);
@@ -174,7 +181,14 @@ public class ReencryptService(
             }
             foreach (var subscriber in subscribers)
             {
-                subscriber.Complete(new ReencryptRunResult(rewritten, error));
+                try
+                {
+                    subscriber.Complete(new ReencryptRunResult(rewritten, error));
+                }
+                catch
+                {
+                    // A misbehaving subscriber must not abort cleanup.
+                }
             }
         }
         return rewritten;
