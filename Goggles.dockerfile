@@ -12,7 +12,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 EXPOSE 8080
 
 RUN apt-get update && \
-    apt-get install -y curl && \
+    apt-get install -y curl ffmpeg && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

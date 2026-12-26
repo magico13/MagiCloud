@@ -63,6 +63,8 @@ public static class ServiceCollectionExtensions
             });
         }
 
+        services.AddSingleton<IAudioDurationProber, FfprobeDurationProber>();
+
         // Text extractors
         services.AddSingleton<ITextExtractor, PlainTextExtractor>();
         services.AddSingleton<ITextExtractor, PdfExtractor>();

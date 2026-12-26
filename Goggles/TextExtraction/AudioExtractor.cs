@@ -1,12 +1,17 @@
 ﻿using Goggles.Transcription;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using System;
 using System.IO;
 using System.Threading.Tasks;
 
 namespace Goggles.TextExtraction;
 
-internal class AudioExtractor(ITranscriptionService transcriptionService, ILogger<AudioExtractor> logger) : ITextExtractor
+internal class AudioExtractor(
+    ITranscriptionService transcriptionService,
+    IAudioDurationProber durationProber,
+    IOptions<GogglesConfiguration> configuration,
+    ILogger<AudioExtractor> logger) : ITextExtractor
 {
     public bool UsesOCR => false;
     public bool UsesAudioTranscription => true;
@@ -17,6 +22,17 @@ internal class AudioExtractor(ITranscriptionService transcriptionService, ILogge
 
     public async Task<ExtractionResult> ExtractTextAsync(Stream stream, string filename, string contentType)
     {
+        var maxDuration = configuration.Value.WhisperTranscriptionConfiguration?.MaxDuration ?? TimeSpan.Zero;
+        if (maxDuration > TimeSpan.Zero
+            && await durationProber.ProbeDurationAsync(stream, filename) is TimeSpan duration
+            && duration > maxDuration)
+        {
+            logger.LogWarning(
+                "Skipping transcription of {Filename}: duration {Duration} exceeds maximum of {MaxDuration}.",
+                filename, duration, maxDuration);
+            return new(null, contentType, null);
+        }
+
         try
         {
             var text = await transcriptionService.TranscribeStreamAsync(stream, filename, contentType);
