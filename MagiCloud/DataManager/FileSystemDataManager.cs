@@ -1,7 +1,9 @@
 using MagiCloud.Storage;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace MagiCloud.DataManager;
@@ -11,6 +13,16 @@ public class FileSystemDataManager(
     ILogger<FileSystemDataManager> logger) : IDataManager
 {
     private const string ROOT = "data";
+
+    // Only ever matches temp files this app creates: <id>.tmp-<32 hex> or
+    // <id>.reencrypt-<32 hex>. Stored files are bare ids, so a real file can
+    // never match. The age check guards against a temp a live process is
+    // still writing (e.g. a second instance sharing the data directory).
+    private static readonly Regex TempFilePattern = new(
+        @"^.+(\.tmp|\.reencrypt)-[0-9a-f]{32}$",
+        RegexOptions.Compiled);
+
+    private static readonly TimeSpan MinTempFileAge = TimeSpan.FromHours(1);
 
     public void DeleteFile(string id)
     {
@@ -104,6 +116,43 @@ public class FileSystemDataManager(
         filestream.Seek(0, SeekOrigin.End);
         filePart.Seek(0, SeekOrigin.Begin);
         await filePart.CopyToAsync(filestream);
+    }
+
+    public void SweepStaleTempFiles()
+    {
+        if (!Directory.Exists(ROOT))
+        {
+            return;
+        }
+
+        var cutoff = DateTime.UtcNow - MinTempFileAge;
+        var deleted = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(ROOT))
+        {
+            if (!TempFilePattern.IsMatch(Path.GetFileName(path)))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (File.GetLastWriteTimeUtc(path) > cutoff)
+                {
+                    continue;
+                }
+                File.Delete(path);
+                deleted.Add(Path.GetFileName(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not delete stale temp file {Path} during startup sweep.", path);
+            }
+        }
+
+        if (deleted.Count > 0)
+        {
+            logger.LogInformation("Startup sweep removed {Count} stale temp file(s): {Files}.", deleted.Count, string.Join(", ", deleted));
+        }
     }
 
     private static string GetPath(string id) => Path.Combine(ROOT, id);

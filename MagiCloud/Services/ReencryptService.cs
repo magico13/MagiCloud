@@ -12,8 +12,18 @@ namespace MagiCloud.Services;
 
 public record EncryptionStatus(bool Enabled, int LatestVersion, Dictionary<int, int> FilesByVersion, int PlaintextFiles);
 
-/// <summary>Progress snapshot for a re-encryption pass, reported after each file.</summary>
-public record ReencryptProgress(int Processed, int Total, int Rewritten);
+/// <summary>
+/// Progress snapshot for a re-encryption pass, reported after each file.
+/// Carries only raw facts; subscribers derive ETAs from the byte counts
+/// and <see cref="StartedUtc"/> themselves.
+/// </summary>
+public record ReencryptProgress(
+    int Processed,
+    int Total,
+    int Rewritten,
+    long BytesProcessed,
+    long BytesTotal,
+    DateTimeOffset StartedUtc);
 
 /// <summary>Terminal result of a re-encryption pass, delivered exactly once to subscribers.</summary>
 public record ReencryptRunResult(int Rewritten, Exception? Error);
@@ -90,7 +100,7 @@ public class ReencryptService(
     {
         var counts = new Dictionary<int, int>();
         var plaintext = 0;
-        foreach (var id in await GetFileIdsAsync())
+        foreach (var (id, _) in await GetFilesAsync())
         {
             var path = Path.Combine("data", id);
             if (!File.Exists(path))
@@ -133,17 +143,32 @@ public class ReencryptService(
             _currentProgress = null;
         }
         var rewritten = 0;
+        var bytesProcessed = 0L;
         Exception? error = null;
         try
         {
-            var ids = await GetFileIdsAsync();
-            for (var i = 0; i < ids.Count; i++)
+            var files = await GetFilesAsync();
+            // Pre-scan so the ETA can be based on bytes needing work, not
+            // file count. The probe is a 17-byte header read; the per-file
+            // loop re-peeks, which is negligible against the crypto I/O.
+            var bytesTotal = files
+                .Where(f => NeedsRewrite(f.Id))
+                .Sum(f => f.Size);
+            var startedAt = DateTimeOffset.UtcNow;
+            for (var i = 0; i < files.Count; i++)
             {
-                if (await ReencryptOneAsync(ids[i]))
+                if (await ReencryptOneAsync(files[i].Id))
                 {
                     rewritten++;
+                    bytesProcessed += files[i].Size;
                 }
-                var snapshot = new ReencryptProgress(i + 1, ids.Count, rewritten);
+                var snapshot = new ReencryptProgress(
+                    i + 1,
+                    files.Count,
+                    rewritten,
+                    bytesProcessed,
+                    bytesTotal,
+                    startedAt);
                 List<Subscription> subscribers;
                 lock (_runLock)
                 {
@@ -233,12 +258,29 @@ public class ReencryptService(
         }
     }
 
-    private async Task<List<string>> GetFileIdsAsync()
+    private async Task<List<(string Id, long Size)>> GetFilesAsync()
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         return await db.Files.AsNoTracking()
             .Where(f => !f.IsDeleted)
-            .Select(f => f.Id)
+            .Select(f => new ValueTuple<string, long>(f.Id, f.Size))
             .ToListAsync();
     }
+
+    private bool NeedsRewrite(string id)
+    {
+        var path = Path.Combine("data", id);
+        try
+        {
+            using var probe = File.OpenRead(path);
+            return !FileCipher.IsEncrypted(probe) || FileCipher.PeekVersion(probe) != keyRing.LatestVersion;
+        }
+        catch
+        {
+            // Missing or unreadable: count it as work so the ETA stays
+            // conservative; the main loop will surface any real failure.
+            return File.Exists(path);
+        }
+    }
+
 }

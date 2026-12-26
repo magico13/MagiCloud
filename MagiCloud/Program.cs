@@ -193,6 +193,8 @@ using (var scope = app.Services.CreateScope())
     await StorageSchemaInitializer.EnsureCreatedAsync(storageDb);
 
     await scope.ServiceProvider.GetRequiredService<EncryptionKeyRing>().ReloadAsync();
+
+    scope.ServiceProvider.GetRequiredService<IDataManager>().SweepStaleTempFiles();
 }
 
 

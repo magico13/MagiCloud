@@ -10,5 +10,6 @@ public interface IDataManager
     Task<Stream> WriteFileAsync(string id, Stream file);
     Task WriteFilePartAsync(string id, Stream file);
     void DeleteFile(string id);
+    void SweepStaleTempFiles();
 
 }

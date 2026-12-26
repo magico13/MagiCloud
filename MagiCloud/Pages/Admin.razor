@@ -185,7 +185,9 @@
                     {
                         <Paragraph>
                             Re-encrypting... @EncryptionProgress.Processed of @EncryptionProgress.Total file(s)
-                            (@EncryptionProgress.Rewritten rewritten)
+                            (@EncryptionProgress.Rewritten rewritten) —
+                            @EncryptionProgress.BytesProcessed.Bytes().Humanize() of @EncryptionProgress.BytesTotal.Bytes().Humanize()
+                            @(EncryptionEta is not null ? $"— about {EncryptionEta.Value.Humanize()} remaining" : "")
                         </Paragraph>
                         <div class="progress" role="progressbar" aria-valuenow="@EncryptionProgressPercent" aria-valuemin="0" aria-valuemax="100">
                             <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: @EncryptionProgressPercent%"></div>
@@ -297,10 +299,17 @@
     private bool EncryptionReencrypting { get; set; }
     private string? EncryptionMessage { get; set; }
     private IDisposable? ReencryptSubscription { get; set; }
+    private CancellationTokenSource? EncryptionEtaCts { get; set; }
     private ReencryptProgress? EncryptionProgress { get; set; }
     private int EncryptionProgressPercent => EncryptionProgress is { Total: > 0 }
         ? (int)Math.Round(100.0 * EncryptionProgress.Processed / EncryptionProgress.Total)
         : 0;
+
+    // Derived from the raw snapshot on each render, so the countdown keeps
+    // ticking between per-file updates.
+    private TimeSpan? EncryptionEta => EncryptionProgress is not { } progress
+        ? null
+        : ReencryptEta.EstimateRemaining(progress.BytesProcessed, progress.BytesTotal, progress.StartedUtc, DateTimeOffset.UtcNow);
 
     private sealed record UserStats(string Email, bool EmailConfirmed, int FileCount, long TotalSize);
     private sealed record ServiceHealthEntry(string Endpoint, bool Reachable, string Status, bool SupportsOCR, bool SupportsAudioTranscription);
@@ -396,6 +405,7 @@
         QueueRefreshCts?.Dispose();
         ReencryptSubscription?.Dispose();
         ReencryptSubscription = null;
+        StopEncryptionEtaTicker();
     }
 
     private async Task LoadQueueAsync()
@@ -517,6 +527,38 @@
         ReencryptSubscription = ReencryptService.Subscribe(
             OnReencryptProgress,
             OnReencryptCompleted);
+        StartEncryptionEtaTicker();
+    }
+
+    private void StartEncryptionEtaTicker()
+    {
+        EncryptionEtaCts?.Cancel();
+        EncryptionEtaCts?.Dispose();
+        EncryptionEtaCts = new CancellationTokenSource();
+        _ = TickEncryptionEtaAsync(EncryptionEtaCts.Token);
+    }
+
+    private void StopEncryptionEtaTicker()
+    {
+        EncryptionEtaCts?.Cancel();
+        EncryptionEtaCts?.Dispose();
+        EncryptionEtaCts = null;
+    }
+
+    private async Task TickEncryptionEtaAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), token);
+                await InvokeAsync(StateHasChanged);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
     }
 
     private async void OnReencryptProgress(ReencryptProgress progress)
@@ -530,6 +572,7 @@
 
     private async void OnReencryptCompleted(ReencryptRunResult result)
     {
+        StopEncryptionEtaTicker();
         await InvokeAsync(async () =>
         {
             EncryptionReencrypting = false;
