@@ -111,6 +111,39 @@ public class FileCipherTests
     }
 
     [Fact]
+    public async Task Encrypted_stream_read_fills_request_across_block_boundaries()
+    {
+        // Consumers such as SkiaSharp's PNG decoder treat a short read
+        // mid-file as EOF; Read must keep filling across blocks.
+        var plaintext = MakePlaintext(200_000);
+        var path = Path.Combine(Path.GetTempPath(), $"cipher-{Guid.NewGuid():N}.bin");
+        try
+        {
+            using (var file = File.Create(path))
+            {
+                using var input = new MemoryStream(plaintext);
+                await FileCipher.EncryptAsync(input, file, Key, 1);
+            }
+            using var stream = new EncryptedFileStream(path, Key);
+            var buffer = new byte[150_000];
+            stream.Read(buffer, 0, buffer.Length).Should().Be(buffer.Length);
+            buffer.Should().Equal(plaintext.AsSpan(0, buffer.Length).ToArray());
+
+            stream.Seek(65_530, SeekOrigin.Begin);
+            var spanning = new byte[20];
+            stream.Read(spanning, 0, spanning.Length).Should().Be(spanning.Length);
+            spanning.Should().Equal(plaintext.AsSpan(65_530, spanning.Length).ToArray());
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    [Fact]
     public void Legacy_plaintext_is_detected()
     {
         using var plain = new MemoryStream(MakePlaintext(100));

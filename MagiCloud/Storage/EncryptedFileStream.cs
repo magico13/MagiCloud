@@ -79,21 +79,29 @@ public sealed class EncryptedFileStream : Stream
 
     public override int Read(byte[] buffer, int offset, int count)
     {
-        if (_plaintextPosition >= Length)
+        // Fill the whole request, crossing block boundaries as needed.
+        // Returning a short read mid-file is legal for Stream, but some
+        // consumers (SkiaSharp's PNG decoder) treat it as EOF, which
+        // truncates the decode after the first block.
+        var total = 0;
+        while (total < count && _plaintextPosition < Length)
         {
-            return 0;
+            var blockIndex = (int)(_plaintextPosition / FileCipher.PlainBlockSize);
+            var within = (int)(_plaintextPosition % FileCipher.PlainBlockSize);
+            if (blockIndex != _currentBlock)
+            {
+                LoadBlock(blockIndex);
+            }
+            var toCopy = Math.Min(count - total, _blockLength - within);
+            if (toCopy <= 0)
+            {
+                break;
+            }
+            Array.Copy(_blockBuffer, within, buffer, offset + total, toCopy);
+            _plaintextPosition += toCopy;
+            total += toCopy;
         }
-        var blockIndex = (int)(_plaintextPosition / FileCipher.PlainBlockSize);
-        var within = (int)(_plaintextPosition % FileCipher.PlainBlockSize);
-        if (blockIndex != _currentBlock)
-        {
-            LoadBlock(blockIndex);
-        }
-        var available = _blockLength - within;
-        var toCopy = Math.Min(count, available);
-        Array.Copy(_blockBuffer, within, buffer, offset, toCopy);
-        _plaintextPosition += toCopy;
-        return toCopy;
+        return total;
     }
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
