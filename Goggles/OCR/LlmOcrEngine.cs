@@ -58,7 +58,7 @@ public class LlmOcrEngine : IOcrEngine
             InputItems =
             {
                 ResponseItem.CreateUserMessageItem([
-                    ResponseContentPart.CreateInputTextPart(PROMPT),
+                    ResponseContentPart.CreateInputTextPart(BuildPrompt(filename)),
                     ResponseContentPart.CreateInputImagePart(
                         BinaryData.FromBytes(bytes, string.IsNullOrWhiteSpace(contentType) ? "image/png" : contentType),
                         ResponseImageDetailLevel.Low)
@@ -78,6 +78,25 @@ public class LlmOcrEngine : IOcrEngine
 
         var (text, description) = SplitResult(raw);
         return new(text, description, IsMarkdown: true);
+    }
+
+    /// <summary>
+    /// Builds the prompt, appending the original filename as a subject hint
+    /// when one is available. The name is flattened to a single line and
+    /// length-capped so a hostile filename cannot inject instructions.
+    /// </summary>
+    public static string BuildPrompt(string? filename)
+    {
+        if (string.IsNullOrWhiteSpace(filename))
+        {
+            return PROMPT;
+        }
+        var safeName = string.Join(" ", filename.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (safeName.Length > 200)
+        {
+            safeName = safeName[..200];
+        }
+        return PROMPT + $"\n\nContext: the file is named \"{safeName}\". The filename may identify the game, show, or subject; mention it in the description when it is identifiable from the image or the name. Do not copy it into the transcription unless it appears in the image.";
     }
 
     /// <summary>
