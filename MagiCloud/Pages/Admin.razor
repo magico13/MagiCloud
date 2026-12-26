@@ -183,12 +183,17 @@
                     }
                     @if (EncryptionReencrypting && EncryptionProgress is not null)
                     {
-                        <Paragraph>
-                            Re-encrypting... @EncryptionProgress.Processed of @EncryptionProgress.Total file(s)
-                            (@EncryptionProgress.Rewritten rewritten) —
-                            @EncryptionProgress.BytesProcessed.Bytes().Humanize() of @EncryptionProgress.BytesTotal.Bytes().Humanize()
-                            @(EncryptionEta is not null ? $"— about {EncryptionEta.Value.Humanize()} remaining" : "")
-                        </Paragraph>
+                        <div class="d-flex justify-content-between align-items-baseline gap-3">
+                            <span class="text-nowrap">
+                                @EncryptionProgress.Processed of @EncryptionProgress.Total file(s)
+                                (@EncryptionProgress.Rewritten rewritten) —
+                                @EncryptionProgress.BytesProcessed.Bytes().Humanize() of @EncryptionProgress.BytesTotal.Bytes().Humanize()
+                            </span>
+                            @if (EncryptionEta is not null)
+                            {
+                                <span class="text-nowrap text-end">about @EncryptionEta.Value.Humanize() remaining</span>
+                            }
+                        </div>
                         <div class="progress" role="progressbar" aria-valuenow="@EncryptionProgressPercent" aria-valuemin="0" aria-valuemax="100">
                             <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: @EncryptionProgressPercent%"></div>
                         </div>
@@ -305,11 +310,20 @@
         ? (int)Math.Round(100.0 * EncryptionProgress.Processed / EncryptionProgress.Total)
         : 0;
 
-    // Derived from the raw snapshot on each render, so the countdown keeps
-    // ticking between per-file updates.
-    private TimeSpan? EncryptionEta => EncryptionProgress is not { } progress
-        ? null
-        : ReencryptEta.EstimateRemaining(progress.BytesProcessed, progress.BytesTotal, progress.StartedUtc, DateTimeOffset.UtcNow);
+    // Recomputed only when a new progress snapshot arrives; the ticker
+    // counts down from the stored finish between per-file updates.
+    private DateTimeOffset? EncryptionProjectedFinishUtc { get; set; }
+    private TimeSpan? EncryptionEta => EncryptionProjectedFinishUtc is { } finish
+        && finish > DateTimeOffset.UtcNow
+            ? finish - DateTimeOffset.UtcNow
+            : null;
+
+    private void ApplyEncryptionProgress(ReencryptProgress progress)
+    {
+        EncryptionProgress = progress;
+        EncryptionProjectedFinishUtc = ReencryptEta.EstimateFinishUtc(
+            progress.BytesProcessed, progress.BytesTotal, progress.StartedUtc, DateTimeOffset.UtcNow);
+    }
 
     private sealed record UserStats(string Email, bool EmailConfirmed, int FileCount, long TotalSize);
     private sealed record ServiceHealthEntry(string Endpoint, bool Reachable, string Status, bool SupportsOCR, bool SupportsAudioTranscription);
@@ -523,7 +537,15 @@
     private void SubscribeToReencrypt()
     {
         ReencryptSubscription?.Dispose();
-        EncryptionProgress = ReencryptService.CurrentProgress;
+        if (ReencryptService.CurrentProgress is { } current)
+        {
+            ApplyEncryptionProgress(current);
+        }
+        else
+        {
+            EncryptionProgress = null;
+            EncryptionProjectedFinishUtc = null;
+        }
         ReencryptSubscription = ReencryptService.Subscribe(
             OnReencryptProgress,
             OnReencryptCompleted);
@@ -565,7 +587,7 @@
     {
         await InvokeAsync(() =>
         {
-            EncryptionProgress = progress;
+            ApplyEncryptionProgress(progress);
             StateHasChanged();
         });
     }
@@ -577,6 +599,7 @@
         {
             EncryptionReencrypting = false;
             EncryptionProgress = null;
+            EncryptionProjectedFinishUtc = null;
             if (result.Error is not null)
             {
                 EncryptionMessage = $"Re-encryption failed: {result.Error.Message}";
