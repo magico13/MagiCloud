@@ -27,7 +27,8 @@ public class TextExtractionQueueWrapper
         TextExtractionQueue = queueService;
     }
 
-    public bool AddFileToQueue(string fileId) => TextExtractionQueue.AddMessage(fileId);
+    public bool AddFileToQueue(string fileId, bool priority = false)
+        => priority ? TextExtractionQueue.AddPriorityMessage(fileId) : TextExtractionQueue.AddMessage(fileId);
     public Message<string>? PopMessage() => TextExtractionQueue.PopMessage();
     public IReadOnlyList<Message<string>> Snapshot() => TextExtractionQueue.Snapshot();
     internal bool AddMessage(Message<string> message) => TextExtractionQueue.AddMessage(message);

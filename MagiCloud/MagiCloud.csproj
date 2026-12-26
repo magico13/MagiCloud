@@ -7,6 +7,9 @@
     <NoWarn>$(NoWarn);OPENAI001;NU1510</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="MagiCloud.Tests.Unit" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Blazorise" Version="2.4.5">
       <TreatAsUsed>true</TreatAsUsed>
     </PackageReference>

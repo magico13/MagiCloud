@@ -84,7 +84,8 @@ Use the functions to answer questions about the user's files instead of guessing
 - get_text: fetch a whole segment of a document's text (up to 100,000 characters). Use it when you need broad context, or when search_within returned a segment number you want to read in full.
 - get_metadata: file details such as owner, size, and last modified date.
 - view_image: show yourself an image file. Use it when the user asks about an image's contents, or when get_text (OCR) isn't enough. Only works for image files; it attaches the image to the next message.
-- process: rerun automatic text extraction on a document. Only run it after the user confirms, and only if they ask.
+- process: rerun automatic text extraction on a document. Only run it after the user confirms, and only if they ask. Requests go to the front of the processing queue.
+- queue_status: see which file is currently being processed and which files are waiting, or check one document's position. Use it when the user asks about a document's processing status. No completion notification is sent automatically, so only check when asked.
 - get_time: the current time.
 
 Chatting with user {0} (id={1}), Chat Start Time: {2}.

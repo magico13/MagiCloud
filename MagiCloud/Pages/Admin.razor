@@ -23,6 +23,7 @@
 @inject EncryptionKeyRing KeyRing
 @inject IToastService ToastService
 @inject TextExtractionQueueWrapper ExtractionQueue
+@inject TextExtractionQueueStatusService QueueStatus
 @inject IOptions<ExtractionSettings> ExtractionSettings
 @inject IHttpClientFactory HttpClientFactory
 
@@ -429,36 +430,19 @@
 
     private async Task LoadQueueAsync()
     {
-        var queued = ExtractionQueue.Snapshot();
-        QueueCount = queued.Count;
-        QueuePreview = new List<string>();
-        var currentId = ExtractionQueue.CurrentFileId;
-        var lookupIds = queued.Select(q => q.Content).ToList();
-        if (currentId is not null && !lookupIds.Contains(currentId))
-        {
-            lookupIds.Add(currentId);
-        }
-        if (lookupIds.Count == 0)
-        {
-            CurrentProcessingName = null;
-            return;
-        }
-        await using var storageDb = await StorageDbFactory.CreateDbContextAsync();
-        var files = await storageDb.Files
-            .Where(f => lookupIds.Contains(f.Id))
-            .Select(f => new { f.Id, f.Name, f.Extension, f.MimeType, f.UserId })
-            .ToListAsync();
-        var fileById = files.ToDictionary(f => f.Id);
-        CurrentProcessingName = currentId is not null && fileById.TryGetValue(currentId, out var current)
-            ? (current.UserId == CurrentUserId ? $"{current.Name}.{current.Extension}" : $"{currentId} ({current.MimeType})")
-            : currentId;
-        QueuePreview = queued
-            .Take(10)
-            .Select(q => fileById.TryGetValue(q.Content, out var file)
-                ? (file.UserId == CurrentUserId ? $"{file.Name}.{file.Extension}" : $"{q.Content} ({file.MimeType})")
-                : q.Content)
-            .ToList();
+        var snapshot = await QueueStatus.GetSnapshotAsync();
+        QueueCount = snapshot.Waiting.Count;
+        CurrentProcessingName = FormatQueueEntry(snapshot.CurrentlyProcessing);
+        QueuePreview = snapshot.Waiting.Take(10).Select(FormatQueueEntry).Where(name => name is not null).Select(name => name!).ToList();
     }
+
+    private string? FormatQueueEntry(QueueEntry? entry) => entry switch
+    {
+        null => null,
+        { OwnerUserId: not null } when entry.OwnerUserId == CurrentUserId && entry.FileName is not null => entry.FileName,
+        { MimeType: not null } => $"{entry.FileId} ({entry.MimeType})",
+        _ => entry.FileId
+    };
 
     private async Task<ServiceHealthEntry> CheckServiceAsync(string endpoint)
     {

@@ -18,6 +18,7 @@ public class ChatAssistantCommandHandler(
     ILogger<ChatAssistantCommandHandler> logger,
     StorageManager storageManager,
     TextExtractionQueueWrapper extractionQueue,
+    TextExtractionQueueStatusService queueStatus,
     IDataManager dataManager,
     IOptions<AssistantSettings> assistantSettings)
 {
@@ -71,7 +72,7 @@ public class ChatAssistantCommandHandler(
         ["process"] = new()
         {
             Name = "process",
-            Description = "Reruns automatic processing on a document. This is a long process and requires user confirmation.",
+            Description = "Reruns automatic processing on a document. This is a long process and requires user confirmation. Jobs requested here go to the front of the processing queue; use queue_status to check on them.",
             Parameters = new()
             {
                 Properties = new()
@@ -83,6 +84,22 @@ public class ChatAssistantCommandHandler(
                     }
                 },
                 Required = ["doc_id"]
+            }
+        },
+        ["queue_status"] = new()
+        {
+            Name = "queue_status",
+            Description = "Checks the text extraction processing queue: which file is currently being processed and which files are waiting (in processing order). Filenames are only shown for the user's own files; other users' files appear as IDs. Optionally pass doc_id to get the status of one document.",
+            Parameters = new()
+            {
+                Properties = new()
+                {
+                    ["doc_id"] = new()
+                    {
+                        Description = "Optional ID of a document to check the status of.",
+                        Type = "string"
+                    }
+                }
             }
         },
         ["search"] = new()
@@ -156,6 +173,7 @@ public class ChatAssistantCommandHandler(
             "get_text" => (await HandleTextCommand(userId, arguments), null),
             "get_metadata" => (await HandleMetadataCommand(userId, arguments), null),
             "process" => (await HandleProcessCommand(userId, arguments), null),
+            "queue_status" => (await HandleQueueStatusCommand(userId, arguments), null),
             "search" => (await HandleSearchCommand(userId, arguments), null),
             "search_within" => (await HandleSearchWithinCommand(userId, arguments), null),
             "view_image" => await HandleImageCommand(userId, arguments),
@@ -480,12 +498,122 @@ public class ChatAssistantCommandHandler(
             };
         }
 
-        extractionQueue.AddFileToQueue(doc.Id);
+        if (extractionQueue.CurrentFileId == doc.Id)
+        {
+            return new()
+            {
+                ["doc_id"] = doc.Id,
+                ["status"] = "processing",
+                ["message"] = "Document is already being processed."
+            };
+        }
+
+        var queued = extractionQueue.Snapshot()
+            .Select((m, index) => (m.Content, index))
+            .FirstOrDefault(x => x.Content == doc.Id);
+        if (queued.Content is not null)
+        {
+            return new()
+            {
+                ["doc_id"] = doc.Id,
+                ["status"] = "waiting",
+                ["position"] = (queued.index + 1).ToString(),
+                ["message"] = $"Document is already waiting in the queue at position {queued.index + 1}."
+            };
+        }
+
+        extractionQueue.AddFileToQueue(doc.Id, priority: true);
+        var position = extractionQueue.Snapshot()
+            .Select((m, index) => (m.Content, index))
+            .FirstOrDefault(x => x.Content == doc.Id);
         return new()
         {
             ["doc_id"] = doc.Id,
-            ["message"] = "Document scheduled for reprocessing. Could take several minutes. No feedback will be provided."
+            ["status"] = "waiting",
+            ["position"] = position.Content is null ? "unknown" : (position.index + 1).ToString(),
+            ["message"] = "Document queued for reprocessing at the front of the queue. Could take several minutes; use queue_status to check on it. No completion notification will be sent."
         };
+    }
+
+    private async Task<Dictionary<string, object>> HandleQueueStatusCommand(string userId, string arguments)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return new() { ["message"] = "Invalid arguments." };
+        }
+
+        var snapshot = await queueStatus.GetSnapshotAsync();
+
+        Dictionary<string, object> Describe(QueueEntry entry)
+        {
+            var described = new Dictionary<string, object> { ["doc_id"] = entry.FileId };
+            if (entry.OwnerUserId == userId && entry.FileName is not null)
+            {
+                described["filename"] = entry.FileName;
+            }
+            if (entry.MimeType is not null)
+            {
+                described["mime_type"] = entry.MimeType;
+            }
+            return described;
+        }
+
+        var result = new Dictionary<string, object>
+        {
+            ["currently_processing"] = snapshot.CurrentlyProcessing is null
+                ? null!
+                : Describe(snapshot.CurrentlyProcessing),
+            ["waiting_count"] = snapshot.Waiting.Count.ToString()
+        };
+
+        var docId = TryToGetDocIdFromArg(arguments ?? string.Empty);
+        if (!string.IsNullOrWhiteSpace(docId))
+        {
+            var (access, _) = await storageManager.Files.GetDocumentAsync(userId, docId, false);
+            if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
+            {
+                return new()
+                {
+                    ["doc_id"] = docId,
+                    ["message"] = "Document not found or user does not have permission."
+                };
+            }
+            if (snapshot.CurrentlyProcessing?.FileId == docId)
+            {
+                result["requested"] = new Dictionary<string, object>
+                {
+                    ["doc_id"] = docId,
+                    ["status"] = "processing"
+                };
+            }
+            else
+            {
+                var waitingMatch = snapshot.Waiting
+                    .Select((e, index) => (e, index))
+                    .FirstOrDefault(x => x.e.FileId == docId);
+                result["requested"] = waitingMatch.e is not null
+                    ? new Dictionary<string, object>
+                    {
+                        ["doc_id"] = docId,
+                        ["status"] = "waiting",
+                        ["position"] = (waitingMatch.index + 1).ToString()
+                    }
+                    : new Dictionary<string, object>
+                    {
+                        ["doc_id"] = docId,
+                        ["status"] = "not_queued"
+                    };
+            }
+            return result;
+        }
+
+        const int maxWaiting = 25;
+        result["waiting"] = snapshot.Waiting.Take(maxWaiting).Select(Describe).ToList();
+        if (snapshot.Waiting.Count > maxWaiting)
+        {
+            result["waiting_truncated"] = "true";
+        }
+        return result;
     }
 
     private string? TryToGetDocIdFromArg(string arg)

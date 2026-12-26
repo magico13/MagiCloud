@@ -151,6 +151,7 @@ if (!string.IsNullOrWhiteSpace(assistantSettings.OpenAIKey)
 builder.Services.AddSingleton<ExtractionHelper>();
 
 builder.Services.AddSingleton<TextExtractionQueueWrapper>();
+builder.Services.AddSingleton<TextExtractionQueueStatusService>();
 builder.Services.AddHostedService<TextExtractionQueueBackgroundService>();
 
 builder.Services.AddSingleton<ChatAssistantCommandHandler>();
