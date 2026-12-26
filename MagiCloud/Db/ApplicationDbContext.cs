@@ -9,6 +9,19 @@ public class ApplicationDbContext : IdentityDbContext
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options)
     {
     }
+
+    public DbSet<EncryptionKeyRecord> EncryptionKeys => Set<EncryptionKeyRecord>();
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+        builder.Entity<EncryptionKeyRecord>(entity =>
+        {
+            entity.ToTable("EncryptionKeys");
+            entity.HasKey(e => e.Version);
+            entity.Property(e => e.Key).HasMaxLength(64).IsUnicode(false);
+        });
+    }
 }
 
 /// <summary>

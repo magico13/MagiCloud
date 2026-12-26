@@ -76,7 +76,8 @@ public class FileContentController : ControllerBase
                         return File(stream,
                             contentType: doc.MimeType,
                             lastModified: doc.LastModified,
-                            entityTag: new EntityTagHeaderValue($"\"{doc.Hash}\""));
+                            entityTag: new EntityTagHeaderValue($"\"{doc.Hash}\""),
+                            enableRangeProcessing: true);
                     }
                 }
                 else

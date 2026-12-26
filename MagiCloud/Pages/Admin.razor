@@ -19,6 +19,9 @@
 @inject ApplicationDbContext IdentityDb
 @inject IDbContextFactory<StorageDbContext> StorageDbFactory
 @inject AppSettingsService AppSettings
+@inject ReencryptService ReencryptService
+@inject EncryptionKeyRing KeyRing
+@inject IToastService ToastService
 @inject TextExtractionQueueWrapper ExtractionQueue
 @inject IOptions<ExtractionSettings> ExtractionSettings
 @inject IHttpClientFactory HttpClientFactory
@@ -147,6 +150,43 @@
 
     @if (IsAdmin)
     {
+        <Card>
+            <CardBody>
+                <Heading Size="HeadingSize.Is5">File Encryption</Heading>
+                @if (EncryptionStatus is null)
+                {
+                    <Paragraph>Loading...</Paragraph>
+                }
+                else if (!EncryptionStatus.Enabled)
+                {
+                    <Paragraph>No encryption keys are stored; files are stored as plaintext. Generate a key to enable encryption.</Paragraph>
+                    <Button Color="Color.Primary" Clicked="GenerateKeyAsync">Generate first encryption key</Button>
+                }
+                else
+                {
+                    <Paragraph>Latest key version: <b>@EncryptionStatus.LatestVersion</b></Paragraph>
+                    <Button Color="Color.Secondary" Clicked="GenerateKeyAsync">Generate new key</Button>
+                    @if (EncryptionStatus.FilesByVersion.Count > 0)
+                    {
+                        <Paragraph>
+                            Encrypted files: @string.Join(", ", EncryptionStatus.FilesByVersion.OrderBy(kv => kv.Key).Select(kv => $"v{kv.Key}: {kv.Value}"))
+                        </Paragraph>
+                    }
+                    @if (EncryptionStatus.PlaintextFiles > 0)
+                    {
+                        <Paragraph>Plaintext files: <b>@EncryptionStatus.PlaintextFiles</b></Paragraph>
+                    }
+                    <Button Color="Color.Primary" Disabled="@EncryptionReencrypting" Clicked="ReencryptAllAsync">
+                        @(EncryptionReencrypting ? "Re-encrypting..." : "Re-encrypt all files to latest key")
+                    </Button>
+                    @if (!string.IsNullOrWhiteSpace(EncryptionMessage))
+                    {
+                        <Paragraph Margin="Margin.Is2.FromTop">@EncryptionMessage</Paragraph>
+                    }
+                }
+            </CardBody>
+        </Card>
+
         <Card Class="admin-grid-wide">
             <CardBody>
                 <Heading Size="HeadingSize.Is5">Registered Users</Heading>
@@ -234,6 +274,9 @@
     private string ReprocessMessage { get; set; }
     private int QueueCount { get; set; }
     private List<string> QueuePreview { get; set; } = new();
+    private EncryptionStatus EncryptionStatus { get; set; }
+    private bool EncryptionReencrypting { get; set; }
+    private string EncryptionMessage { get; set; }
 
     private sealed record UserStats(string Email, bool EmailConfirmed, int FileCount, long TotalSize);
     private sealed record ServiceHealthEntry(string Endpoint, bool Reachable, string Status, bool SupportsOCR, bool SupportsAudioTranscription);
@@ -246,6 +289,7 @@
         if (IsAdmin)
         {
             await LoadAdminAsync();
+            EncryptionStatus = await ReencryptService.GetStatusAsync();
         }
         else
         {
@@ -422,6 +466,36 @@
     {
         await AppSettings.SetRegistrationEnabledAsync(!RegistrationEnabled);
         await LoadAdminAsync();
+    }
+
+    private async Task ReencryptAllAsync()
+    {
+        EncryptionReencrypting = true;
+        EncryptionMessage = null;
+        try
+        {
+            var rewritten = await ReencryptService.ReencryptAllAsync();
+            EncryptionMessage = $"Re-encrypted {rewritten} file(s) to key version {EncryptionStatus?.LatestVersion}.";
+            ToastService.Success(null, EncryptionMessage);
+            EncryptionStatus = await ReencryptService.GetStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            EncryptionMessage = $"Re-encryption failed: {ex.Message}";
+            ToastService.Warning(null, EncryptionMessage);
+        }
+        finally
+        {
+            EncryptionReencrypting = false;
+        }
+    }
+
+    private async Task GenerateKeyAsync()
+    {
+        var version = await KeyRing.CreateNewKeyAsync();
+        EncryptionStatus = await ReencryptService.GetStatusAsync();
+        EncryptionMessage = $"Created encryption key version {version}. New uploads will use it; run re-encryption to convert existing files.";
+        ToastService.Success(null, EncryptionMessage);
     }
 
     [CascadingParameter]

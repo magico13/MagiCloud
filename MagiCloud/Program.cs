@@ -106,6 +106,8 @@ builder.Services.AddDbContextFactory<StorageDbContext>(
 builder.Services.AddSingleton<IStorageFileRepository, StorageFileRepository>();
 builder.Services.AddSingleton<IStorageFolderRepository, StorageFolderRepository>();
 builder.Services.AddSingleton<IShareRepository, ShareRepository>();
+builder.Services.AddSingleton<EncryptionKeyRing>();
+builder.Services.AddSingleton<ReencryptService>();
 builder.Services.AddSingleton<AppSettingsService>();
 builder.Services.AddSingleton<StorageManager>();
 builder.Services.AddScoped<ShareService>();
@@ -189,6 +191,8 @@ using (var scope = app.Services.CreateScope())
     var storageFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<StorageDbContext>>();
     await using var storageDb = await storageFactory.CreateDbContextAsync();
     await StorageSchemaInitializer.EnsureCreatedAsync(storageDb);
+
+    await scope.ServiceProvider.GetRequiredService<EncryptionKeyRing>().ReloadAsync();
 }
 
 
