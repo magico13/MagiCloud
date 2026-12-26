@@ -28,6 +28,7 @@ public class TextExtractionQueueBackgroundService(
             return;
         }
 
+        extractionQueueWrapper.SetCurrentFileId(fileId);
         try
         {
             // Process the message by getting the required info from the StorageManager
@@ -67,6 +68,10 @@ public class TextExtractionQueueBackgroundService(
             {
                 logger.LogError("Message reached max attempts of {MaxAttempts}: {FileId}", DefaultMaxAttempts, fileId);
             }
+        }
+        finally
+        {
+            extractionQueueWrapper.SetCurrentFileId(null);
         }
     }
 

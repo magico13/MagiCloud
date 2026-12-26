@@ -129,6 +129,10 @@
             <CardBody>
                 <Heading Size="HeadingSize.Is5">Processing Queue</Heading>
                 <Paragraph>
+                    @if (!string.IsNullOrWhiteSpace(CurrentProcessingName))
+                    {
+                        <Paragraph>Currently processing: <b>@CurrentProcessingName</b></Paragraph>
+                    }
                     @(QueueCount == 0 ? "No files are waiting for text extraction." : $"{QueueCount} file(s) waiting for text extraction.")
                 </Paragraph>
                 @if (QueuePreview.Count > 0)
@@ -299,6 +303,7 @@
     private bool Reprocessing { get; set; }
     private string? ReprocessMessage { get; set; }
     private int QueueCount { get; set; }
+    private string? CurrentProcessingName { get; set; }
     private List<string> QueuePreview { get; set; } = new();
     private EncryptionStatus? EncryptionStatus { get; set; }
     private bool EncryptionReencrypting { get; set; }
@@ -427,17 +432,26 @@
         var queued = ExtractionQueue.Snapshot();
         QueueCount = queued.Count;
         QueuePreview = new List<string>();
-        if (queued.Count == 0)
+        var currentId = ExtractionQueue.CurrentFileId;
+        var lookupIds = queued.Select(q => q.Content).ToList();
+        if (currentId is not null && !lookupIds.Contains(currentId))
         {
+            lookupIds.Add(currentId);
+        }
+        if (lookupIds.Count == 0)
+        {
+            CurrentProcessingName = null;
             return;
         }
         await using var storageDb = await StorageDbFactory.CreateDbContextAsync();
-        var queuedIds = queued.Select(q => q.Content).ToList();
         var files = await storageDb.Files
-            .Where(f => queuedIds.Contains(f.Id))
+            .Where(f => lookupIds.Contains(f.Id))
             .Select(f => new { f.Id, f.Name, f.Extension, f.MimeType, f.UserId })
             .ToListAsync();
         var fileById = files.ToDictionary(f => f.Id);
+        CurrentProcessingName = currentId is not null && fileById.TryGetValue(currentId, out var current)
+            ? (current.UserId == CurrentUserId ? $"{current.Name}.{current.Extension}" : $"{currentId} ({current.MimeType})")
+            : currentId;
         QueuePreview = queued
             .Take(10)
             .Select(q => fileById.TryGetValue(q.Content, out var file)

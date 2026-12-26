@@ -9,6 +9,18 @@ namespace MagiCloud.Services;
 public class TextExtractionQueueWrapper
 {
     private IMessageQueueService<string> TextExtractionQueue { get; }
+    private readonly object _currentLock = new();
+    private string? _currentFileId;
+
+    /// <summary>
+    /// File id currently being processed, if any. Messages are popped
+    /// before processing, so this is the only place the in-flight file
+    /// is visible.
+    /// </summary>
+    public string? CurrentFileId
+    {
+        get { lock (_currentLock) { return _currentFileId; } }
+    }
 
     public TextExtractionQueueWrapper(IMessageQueueService<string> queueService)
     {
@@ -19,4 +31,8 @@ public class TextExtractionQueueWrapper
     public Message<string>? PopMessage() => TextExtractionQueue.PopMessage();
     public IReadOnlyList<Message<string>> Snapshot() => TextExtractionQueue.Snapshot();
     internal bool AddMessage(Message<string> message) => TextExtractionQueue.AddMessage(message);
+    internal void SetCurrentFileId(string? fileId)
+    {
+        lock (_currentLock) { _currentFileId = fileId; }
+    }
 }
