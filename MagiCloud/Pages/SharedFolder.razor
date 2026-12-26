@@ -3,9 +3,13 @@
 @using MagiCloud.Storage
 @using MagiCommon.Extensions
 @using MagiCommon.Models
+@using Microsoft.AspNetCore.Authorization
 @using Microsoft.Extensions.Logging
 
+@attribute [Authorize]
+
 @inject IStorageFolderRepository Folders
+@inject IShareRepository Shares
 @inject ILogger<SharedFolder> Logger
 
 @if (Folder is not null)
@@ -62,13 +66,13 @@
     }
     else
     {
-        <Paragraph>No public files in this folder.</Paragraph>
+        <Paragraph>No files in this folder.</Paragraph>
     }
 }
 else if (Loaded)
 {
     <Heading Size="HeadingSize.Is1">Not Found</Heading>
-    <Paragraph>This folder is not shared, or does not exist.</Paragraph>
+    <Paragraph>This folder is not shared with you, or does not exist.</Paragraph>
 }
 else
 {
@@ -76,6 +80,9 @@ else
 }
 
 @code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
+
     [Parameter]
     public string Id { get; set; }
 
@@ -101,23 +108,32 @@ else
 
         if (!string.IsNullOrWhiteSpace(Id) && !string.IsNullOrWhiteSpace(RootId))
         {
-            await PopulateAsync();
+            var authState = await AuthenticationStateTask;
+            var userId = authState.User.GetUserId();
+            if (!string.IsNullOrWhiteSpace(userId))
+            {
+                await PopulateAsync(userId);
+            }
         }
         Loaded = true;
     }
 
-    private async Task PopulateAsync()
+    private async Task PopulateAsync(string userId)
     {
-        var (access, folder) = await Folders.GetFolderAsync(string.Empty, Id);
+        var (access, folder) = await Folders.GetFolderAsync(userId, Id);
         if (access != FileAccessResult.ReadOnly || folder is null || folder.IsDeleted)
         {
-            Logger.LogWarning("Shared folder {FolderId} denied: {Access}", Id, access);
+            Logger.LogWarning("Shared folder {FolderId} denied for {UserId}: {Access}", Id, userId, access);
             return;
         }
 
+        var grantedIds = (await Shares.GetGrantedItemIdsAsync(userId))
+            .ToHashSet(StringComparer.Ordinal);
+
         // Build the breadcrumb from the current folder up to the shared
-        // root, verifying every ancestor on the way is public so a crafted
-        // URL cannot escape the shared subtree.
+        // root, verifying every ancestor on the way is visible to this
+        // user (public or granted) so a crafted URL cannot escape the
+        // shared subtree.
         var chain = new List<ElasticFolder> { folder };
         var cursor = folder;
         while (!string.Equals(cursor.Id, RootId, StringComparison.Ordinal))
@@ -128,9 +144,9 @@ else
                 return;
             }
             var parent = await Folders.GetFolderByIdAsync(cursor.ParentId);
-            if (parent is null || !parent.IsPublic || parent.IsDeleted)
+            if (parent is null || parent.IsDeleted || (!parent.IsPublic && !grantedIds.Contains(parent.Id)))
             {
-                Logger.LogWarning("Shared folder {FolderId} has a non-public ancestor.", Id);
+                Logger.LogWarning("Shared folder {FolderId} has an inaccessible ancestor.", Id);
                 return;
             }
             chain.Add(parent);
@@ -145,10 +161,10 @@ else
             .ToList();
 
         Subfolders = (await Folders.GetFoldersInFolderAsync(Id))
-            .Where(f => f.IsPublic && !f.IsDeleted)
+            .Where(f => !f.IsDeleted && (f.IsPublic || grantedIds.Contains(f.Id)))
             .ToList();
         Files = (await Folders.GetFilesInFolderAsync(Id))
-            .Where(f => f.IsPublic)
+            .Where(f => f.IsPublic || grantedIds.Contains(f.Id))
             .ToList();
     }
 }

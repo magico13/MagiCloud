@@ -9,6 +9,7 @@ public class StorageDbContext(DbContextOptions<StorageDbContext> options) : DbCo
     public DbSet<ElasticFileInfo> Files => Set<ElasticFileInfo>();
     public DbSet<ElasticFolder> Folders => Set<ElasticFolder>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<ShareGrant> Shares => Set<ShareGrant>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -40,6 +41,18 @@ public class StorageDbContext(DbContextOptions<StorageDbContext> options) : DbCo
             entity.HasKey(e => e.Key);
             entity.Property(e => e.Key).HasMaxLength(128).IsUnicode(false);
             entity.Property(e => e.Value).HasMaxLength(1024).IsUnicode(false);
+        });
+
+        modelBuilder.Entity<ShareGrant>(entity =>
+        {
+            entity.ToTable("Shares");
+            entity.HasKey(e => new { e.ItemId, e.GranteeUserId });
+            entity.Property(e => e.ItemId).HasMaxLength(64).IsUnicode(false);
+            entity.Property(e => e.ItemType).HasMaxLength(16).IsUnicode(false);
+            entity.Property(e => e.OwnerUserId).HasMaxLength(64).IsUnicode(false);
+            entity.Property(e => e.GranteeUserId).HasMaxLength(64).IsUnicode(false);
+            entity.Property(e => e.SharedByEmail).HasMaxLength(256).IsUnicode(false);
+            entity.HasIndex(e => e.GranteeUserId);
         });
 
         modelBuilder.Entity<ElasticFolder>(entity =>

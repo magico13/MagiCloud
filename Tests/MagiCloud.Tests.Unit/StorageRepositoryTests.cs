@@ -41,6 +41,15 @@ public class StorageRepositoryTests : IDisposable
     private StorageFolderRepository CreateFolderRepo()
         => new(CreateFactory(), NullLogger<StorageFolderRepository>.Instance);
 
+    private ShareRepository CreateShareRepo()
+        => new(CreateFactory());
+
+    private StorageFileRepository CreateFileRepoWithShares()
+        => new(CreateFactory(), NullLogger<StorageFileRepository>.Instance, CreateShareRepo());
+
+    private StorageFolderRepository CreateFolderRepoWithShares()
+        => new(CreateFactory(), NullLogger<StorageFolderRepository>.Instance, CreateShareRepo());
+
     private StorageManager CreateStorageManager()
         => new(NullLogger<StorageManager>.Instance, CreateFileRepo(), CreateFolderRepo());
 
@@ -266,6 +275,72 @@ public class StorageRepositoryTests : IDisposable
         FtsQueryBuilder.Build("hello -world").Should().Be("\"hello\" NOT (\"world\")");
         FtsQueryBuilder.Build("   ").Should().BeNull();
         FtsQueryBuilder.Build("-only").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Share_grant_gives_grantee_read_only_access_to_file()
+    {
+        var files = CreateFileRepoWithShares();
+        var shares = CreateShareRepo();
+        var id = await files.IndexDocumentAsync("owner-1", MakeFile("secret", "owner-1"));
+
+        (await files.GetDocumentAsync("grantee-1", id, includeText: false)).Item1
+            .Should().Be(FileAccessResult.NotPermitted);
+
+        await shares.GrantAsync(id, ShareService.FileType, "owner-1", "grantee-1", "owner@example.com");
+
+        var (grantedAccess, doc) = await files.GetDocumentAsync("grantee-1", id, includeText: false);
+        grantedAccess.Should().Be(FileAccessResult.ReadOnly);
+        doc.Name.Should().Be("secret");
+        (await files.GetDocumentAsync("owner-1", id, includeText: false)).Item1.Should().Be(FileAccessResult.FullAccess);
+
+        await shares.RevokeAsync(id, "grantee-1");
+        (await files.GetDocumentAsync("grantee-1", id, includeText: false)).Item1
+            .Should().Be(FileAccessResult.NotPermitted);
+    }
+
+    [Fact]
+    public async Task Share_grant_is_scoped_to_the_granted_item_only()
+    {
+        var files = CreateFileRepoWithShares();
+        var shares = CreateShareRepo();
+        var granted = await files.IndexDocumentAsync("owner-1", MakeFile("granted", "owner-1"));
+        var other = await files.IndexDocumentAsync("owner-1", MakeFile("other", "owner-1"));
+
+        await shares.GrantAsync(granted, ShareService.FileType, "owner-1", "grantee-1", "owner@example.com");
+
+        (await files.GetDocumentAsync("grantee-1", granted, includeText: false)).Item1.Should().Be(FileAccessResult.ReadOnly);
+        (await files.GetDocumentAsync("grantee-1", other, includeText: false)).Item1.Should().Be(FileAccessResult.NotPermitted);
+    }
+
+    [Fact]
+    public async Task Folder_share_grants_folder_and_descendants_read_only()
+    {
+        var folders = CreateFolderRepoWithShares();
+        var shares = CreateShareRepo();
+        var parentId = await folders.UpsertFolderAsync("owner-1", MakeFolder("parent", "owner-1"));
+        var childId = await folders.UpsertFolderAsync("owner-1", MakeFolder("child", "owner-1", parentId: parentId));
+        var fileId = await CreateFileRepoWithShares().IndexDocumentAsync("owner-1", MakeFile("nested", "owner-1", parentId: childId));
+
+        await shares.GrantAsync(parentId, ShareService.FolderType, "owner-1", "grantee-1", "owner@example.com");
+        await shares.GrantAsync(childId, ShareService.FolderType, "owner-1", "grantee-1", "owner@example.com");
+        await shares.GrantAsync(fileId, ShareService.FileType, "owner-1", "grantee-1", "owner@example.com");
+
+        (await folders.GetFolderAsync("grantee-1", parentId)).accessLevel.Should().Be(FileAccessResult.ReadOnly);
+        (await folders.GetFolderAsync("grantee-1", childId)).accessLevel.Should().Be(FileAccessResult.ReadOnly);
+        (await CreateFileRepoWithShares().GetDocumentAsync("grantee-1", fileId, includeText: false)).Item1
+            .Should().Be(FileAccessResult.ReadOnly);
+    }
+
+    [Fact]
+    public async Task Grant_is_idempotent_and_lists_granted_ids()
+    {
+        var shares = CreateShareRepo();
+        await shares.GrantAsync("item-1", ShareService.FileType, "owner-1", "grantee-1", "owner@example.com");
+        await shares.GrantAsync("item-1", ShareService.FileType, "owner-1", "grantee-1", "owner@example.com");
+
+        (await shares.GetGrantsForItemAsync("item-1")).Should().ContainSingle();
+        (await shares.GetGrantedItemIdsAsync("grantee-1")).Should().ContainSingle().Which.Should().Be("item-1");
     }
 
     private sealed class TestDbContextFactory(DbContextOptions<StorageDbContext> options) : IDbContextFactory<StorageDbContext>

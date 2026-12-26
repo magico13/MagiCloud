@@ -1,0 +1,236 @@
+@using MagiCloud.Storage
+@using MagiCommon.Extensions
+@using MagiCommon.Models
+@using Microsoft.AspNetCore.Identity
+
+@inject UserManager<IdentityUser> UserManager
+@inject ShareService ShareService
+@inject IStorageFileRepository Files
+@inject IStorageFolderRepository Folders
+@inject IJSRuntime JS
+@inject NavigationManager NavigationManager
+@inject IToastService ToastService
+
+<Modal @ref=_modal>
+    <ModalContent Centered>
+        <ModalHeader>
+            <ModalTitle>Share “@DisplayName”</ModalTitle>
+            <CloseButton />
+        </ModalHeader>
+        <ModalBody>
+            <Div Margin="Margin.Is1.FromBottom" Class="form-check">
+                <input class="form-check-input" type="checkbox" @bind="_isPublic" @bind:after="OnPublicChanged" />
+                <label class="form-check-label">Public — anyone with the link can view</label>
+            </Div>
+            <Field>
+                <FieldLabel>Share with</FieldLabel>
+                <select class="form-select" @bind="_selectedUserId">
+                    <option value="">Choose a user…</option>
+                    @foreach (var user in _candidates)
+                    {
+                        <option value="@user.Id">@user.Email</option>
+                    }
+                </select>
+            </Field>
+            <Div Margin="Margin.Is3.FromTop.Is1.FromBottom">
+                <Button Color="Color.Primary" Disabled="@string.IsNullOrWhiteSpace(_selectedUserId)" Clicked=GrantShare>
+                    Share
+                </Button>
+                <Button Color="Color.Secondary" Clicked=CopyLink Margin="Margin.Is0.FromStart.Is2">
+                    <Icon Name="IconName.Link" /> Copy link
+                </Button>
+                @if (Target is ElasticFolder)
+                {
+                    <Button Color="Color.Secondary" Clicked=ApplyToChildren>
+                        Apply to all files and subfolders
+                    </Button>
+                }
+            </Div>
+
+            @if (_showCopyFallback)
+            {
+                <Div Margin="Margin.Is3.FromTop">
+                    <Field>
+                        <FieldLabel>Share link</FieldLabel>
+                        <TextInput Value="@_copyLinkUrl" ReadOnly @onfocus="SelectCopyLinkText" />
+                    </Field>
+                    <Paragraph Margin="Margin.Is2.FromTop.Is0.FromBottom">
+                        The clipboard is unavailable in this browser or context. Select the link above and copy it manually, or try again.
+                    </Paragraph>
+                </Div>
+            }
+
+            @if (_grants.Count > 0)
+            {
+                <Heading Size="HeadingSize.Is6" Margin="Margin.Is4.FromTop.Is1.FromBottom">Shared with</Heading>
+                <Table>
+                    <TableHeader>
+                        <TableRow>
+                            <TableHeaderCell>User</TableHeaderCell>
+                            <TableHeaderCell></TableHeaderCell>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        @foreach (var (grant, granteeEmail) in _grants)
+                        {
+                            <TableRow>
+                                <TableRowCell>@granteeEmail</TableRowCell>
+                                <TableRowCell>
+                                    <Button Color="Color.Danger" Size="Size.Small" Clicked="@(() => Revoke(grant))">
+                                        Revoke
+                                    </Button>
+                                </TableRowCell>
+                            </TableRow>
+                        }
+                    </TableBody>
+                </Table>
+            }
+        </ModalBody>
+        <ModalFooter>
+            <Button Color="Color.Secondary" Clicked="@(() => _modal.Hide())">Close</Button>
+        </ModalFooter>
+    </ModalContent>
+</Modal>
+
+@code {
+    /// <summary>Fired after the public flag is persisted, so the host can refresh its listing.</summary>
+    [Parameter]
+    public EventCallback OnVisibilityChanged { get; set; }
+
+    private Modal _modal;
+    private ElasticObject Target { get; set; }
+    private string DisplayName => Target is ElasticFileInfo file ? file.GetFileName() : Target?.Name ?? string.Empty;
+    private string _ownerId = string.Empty;
+    private List<(string Id, string Email)> _candidates = new();
+    private List<(ShareGrant Grant, string GranteeEmail)> _grants = new();
+    private string _selectedUserId;
+    private bool _isPublic;
+    private bool _showCopyFallback;
+    private string _copyLinkUrl;
+
+    public async Task OpenAsync(ElasticObject target, string ownerId)
+    {
+        Target = target;
+        _ownerId = ownerId;
+        _selectedUserId = null;
+        _showCopyFallback = false;
+        _isPublic = target.IsPublic;
+        _grants = await ShareService.GetGrantsAsync(target.Id);
+        var alreadyShared = _grants.Select(g => g.Grant.GranteeUserId).ToHashSet(StringComparer.Ordinal);
+        _candidates = (await ShareService.GetShareableUsersAsync(ownerId))
+            .Where(u => !alreadyShared.Contains(u.Id))
+            .ToList();
+        await _modal.Show();
+    }
+
+    private async Task OnPublicChanged()
+    {
+        if (Target is null)
+        {
+            return;
+        }
+        var isPublic = _isPublic;
+        if (Target is ElasticFileInfo file)
+        {
+            file.IsPublic = isPublic;
+            await Files.IndexDocumentAsync(_ownerId, file);
+        }
+        else if (Target is ElasticFolder folder)
+        {
+            folder.IsPublic = isPublic;
+            await Folders.UpsertFolderAsync(_ownerId, folder);
+        }
+        ToastService.Success(null, isPublic ? "Now public." : "No longer public.");
+        await OnVisibilityChanged.InvokeAsync();
+    }
+
+    private async Task GrantShare()
+    {
+        if (Target is null || string.IsNullOrWhiteSpace(_selectedUserId))
+        {
+            return;
+        }
+        var owner = await UserManager.FindByIdAsync(_ownerId);
+        var count = await ShareService.GrantAsync(_ownerId, owner?.Email ?? string.Empty, Target, _selectedUserId);
+        if (count > 0)
+        {
+            ToastService.Success(null, "Shared.");
+        }
+        else
+        {
+            ToastService.Warning(null, "That user already has access.");
+        }
+        var grantedUserId = _selectedUserId;
+        _selectedUserId = null;
+        _grants = await ShareService.GetGrantsAsync(Target.Id);
+        if (count > 0)
+        {
+            _candidates.RemoveAll(u => u.Id == grantedUserId);
+        }
+    }
+
+    private async Task Revoke(ShareGrant grant)
+    {
+        if (Target is null)
+        {
+            return;
+        }
+        await ShareService.RevokeAsync(Target, grant.GranteeUserId);
+        ToastService.Success(null, "Access revoked.");
+        _grants = await ShareService.GetGrantsAsync(Target.Id);
+        if (!_candidates.Any(u => u.Id == grant.GranteeUserId))
+        {
+            var all = await ShareService.GetShareableUsersAsync(_ownerId);
+            _candidates = all.Where(u => !_grants.Any(g => g.Grant.GranteeUserId == u.Id)).ToList();
+        }
+    }
+
+    private async Task CopyLink()
+    {
+        if (Target is null)
+        {
+            return;
+        }
+        var path = Target is ElasticFolder
+            ? $"/folder/{Target.Id}?root={Target.Id}"
+            : $"/view/{Target.Id}";
+        var url = NavigationManager.ToAbsoluteUri(path).ToString();
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
+            _showCopyFallback = false;
+            ToastService.Success(null, $"Link to {DisplayName} copied to clipboard.");
+        }
+        catch (Exception)
+        {
+            // Clipboard unavailable (insecure context, permissions, ...):
+            // show the link inline so it can be copied manually.
+            _copyLinkUrl = url;
+            _showCopyFallback = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SelectCopyLinkText(FocusEventArgs e)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("document.querySelector('.modal.show .form-control').select()");
+        }
+        catch (Exception)
+        {
+            // JS unavailable; user can select manually.
+        }
+    }
+
+    private async Task ApplyToChildren()
+    {
+        if (Target is not ElasticFolder folder)
+        {
+            return;
+        }
+        var owner = await UserManager.FindByIdAsync(_ownerId);
+        await ShareService.SyncFolderChildrenAsync(_ownerId, owner?.Email ?? string.Empty, folder);
+        ToastService.Success(null, $"Applied to all files and subfolders in {folder.Name}.");
+    }
+}

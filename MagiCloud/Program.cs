@@ -105,8 +105,10 @@ builder.Services.AddDbContextFactory<StorageDbContext>(
     ServiceLifetime.Singleton);
 builder.Services.AddSingleton<IStorageFileRepository, StorageFileRepository>();
 builder.Services.AddSingleton<IStorageFolderRepository, StorageFolderRepository>();
+builder.Services.AddSingleton<IShareRepository, ShareRepository>();
 builder.Services.AddSingleton<AppSettingsService>();
 builder.Services.AddSingleton<StorageManager>();
+builder.Services.AddScoped<ShareService>();
 builder.Services.AddSingleton<IDataManager, FileSystemDataManager>();
 builder.Services.AddSingleton<IHashService, HashService>();
 builder.Services.AddSingleton<FileStorageService>();

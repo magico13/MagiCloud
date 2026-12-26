@@ -26,6 +26,17 @@ public static class StorageSchemaInitializer
             """);
         await db.Database.ExecuteSqlRawAsync(
             """
+            CREATE TABLE IF NOT EXISTS "Shares" (
+                "ItemId" TEXT NOT NULL,
+                "ItemType" TEXT NOT NULL,
+                "OwnerUserId" TEXT NOT NULL,
+                "GranteeUserId" TEXT NOT NULL,
+                "SharedByEmail" TEXT NOT NULL,
+                CONSTRAINT "PK_Shares" PRIMARY KEY ("ItemId", "GranteeUserId")
+            );
+            """);
+        await db.Database.ExecuteSqlRawAsync(
+            """
             CREATE VIRTUAL TABLE IF NOT EXISTS FilesFts USING fts5(
                 Name, Text,
                 content='Files', content_rowid='rowid',

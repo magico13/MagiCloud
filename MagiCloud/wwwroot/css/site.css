@@ -280,3 +280,10 @@ video::-webkit-media-text-track-container {
 .mobile-menu-theme .theme-toggle {
     padding: 0;
 }
+
+/* All IToastService calls pass the text as the toast title (message is null),
+   so the body would only hold a stray whitespace node. Hide element-less
+   bodies so the toast is a single row: intent icon, text, close button. */
+.toast-container .toast-body:not(:has(*)) {
+    display: none;
+}

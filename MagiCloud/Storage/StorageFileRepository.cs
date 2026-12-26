@@ -12,7 +12,8 @@ namespace MagiCloud.Storage;
 
 public class StorageFileRepository(
     IDbContextFactory<StorageDbContext> dbFactory,
-    ILogger<StorageFileRepository> logger) : IStorageFileRepository
+    ILogger<StorageFileRepository> logger,
+    IShareRepository? shares = null) : IStorageFileRepository
 {
     private const int MaxResults = 10000;
 
@@ -48,7 +49,9 @@ public class StorageFileRepository(
         {
             file.Text = null;
         }
-        var access = StorageAccess.DetermineAccessForUser(userId, file);
+        var hasShareGrant = shares is not null && !string.IsNullOrWhiteSpace(userId)
+            && await shares.HasGrantAsync(file.Id, userId);
+        var access = StorageAccess.DetermineAccessForUser(userId, file, hasShareGrant);
         return access switch
         {
             FileAccessResult.FullAccess or FileAccessResult.ReadOnly => (access, file),

@@ -214,12 +214,12 @@ else
                                 <DropdownItem Clicked="@(() => CutItem(context.Item))">
                                     <Icon Name="IconName.Cut" /> Move
                                 </DropdownItem>
-                                @if (context.Item.IsPublic == true)
-                                {
-                                    <DropdownItem Clicked="@(() => CopyShareLink(context.Item))">
-                                        <Icon Name="IconName.Link" /> Copy link
-                                    </DropdownItem>
-                                }
+                                <DropdownItem Clicked="@(() => OpenShareModal(context.Item))">
+                                    <Icon Name="IconName.ShareAlt" /> Share
+                                </DropdownItem>
+                                <DropdownItem Clicked="@(() => CopyShareLink(context.Item))">
+                                    <Icon Name="IconName.Link" /> Copy link
+                                </DropdownItem>
                                 @if (context.Item.BackingObject is ElasticFileInfo)
                                 {
                                     <DropdownItem Clicked="@(() => ReprocessItem(context.Item))">
@@ -277,6 +277,8 @@ else
         </Form>
     </ModalContent>
 </Modal>
+
+<ShareModal @ref=_shareModal OnVisibilityChanged="@(() => FilterToFolder(CurrentFolder, 1000))" />
 
 <Modal @ref=_copyLinkModal>
     <ModalContent Centered>
@@ -339,6 +341,7 @@ else
     private string _newFolderText;
 
     private Modal _renameModal;
+    private ShareModal _shareModal;
     private Modal _copyLinkModal;
     private string _copyLinkUrl;
     private Validations _renameValidations;
@@ -476,20 +479,29 @@ else
         await _renameModal.Hide();
     }
 
+    private async Task OpenShareModal(FileWrapper wrapper)
+    {
+        if (wrapper.BackingObject is null)
+        {
+            return;
+        }
+        await _shareModal.OpenAsync(wrapper.BackingObject, UserId);
+    }
+
     private async Task CopyShareLink(FileWrapper wrapper)
     {
         if (wrapper.BackingObject is null)
         {
             return;
         }
-        var path = wrapper.BackingObject is ElasticFolder ? $"/folder/{wrapper.BackingObject.Id}" : $"/view/{wrapper.BackingObject.Id}";
+        var path = wrapper.BackingObject is ElasticFolder ? $"/folder/{wrapper.BackingObject.Id}?root={wrapper.BackingObject.Id}" : $"/view/{wrapper.BackingObject.Id}";
         var url = NavigationManager.ToAbsoluteUri(path).ToString();
         var displayName = wrapper.BackingObject is ElasticFileInfo file ? file.GetFileName() : wrapper.BackingObject.Name;
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
             Logger.LogInformation("Copied share link for {Id}", wrapper.BackingObject.Id);
-            ToastService.Success($"Link to {displayName} copied to clipboard.");
+            ToastService.Success(null, $"Link to {displayName} copied to clipboard.");
         }
         catch (Exception ex)
         {
@@ -505,12 +517,12 @@ else
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", _copyLinkUrl);
             await _copyLinkModal.Hide();
-            ToastService.Success("Link copied to clipboard.");
+            ToastService.Success(null, "Link copied to clipboard.");
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Clipboard retry failed");
-            ToastService.Warning("Clipboard is still unavailable. Select the link above and copy it manually.");
+            ToastService.Warning(null, "Clipboard is still unavailable. Select the link above and copy it manually.");
         }
     }
 
@@ -578,7 +590,7 @@ else
         }
         else
         {
-            ToastService.Warning($"{failed.Count} item{(failed.Count == 1 ? "" : "s")} could not be moved here. They are still selected for moving.");
+            ToastService.Warning(null, $"{failed.Count} item{(failed.Count == 1 ? "" : "s")} could not be moved here. They are still selected for moving.");
             StateHasChanged();
         }
     }
