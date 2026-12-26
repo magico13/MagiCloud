@@ -43,7 +43,7 @@ public class FileContentController : ControllerBase
     [Route("{id}")]
     public async Task<IActionResult> GetFile(string id, [FromQuery] bool download = false)
     {
-        Stream stream = null;
+        Stream? stream = null;
         try
         {
             var userId = User.GetUserId();

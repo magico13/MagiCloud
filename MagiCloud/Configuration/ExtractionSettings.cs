@@ -2,5 +2,5 @@
 
 public class ExtractionSettings
 {
-    public string[] GogglesAPIEndpoints { get; set; }
+    public string[] GogglesAPIEndpoints { get; set; } = [];
 }

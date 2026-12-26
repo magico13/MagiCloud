@@ -150,7 +150,7 @@ else
                     }
                     else if (context.Item.BackingObject is null || context.Item.BackingObject is ElasticFolder)
                     {
-                        ElasticFolder folderInfo = context.Item.BackingObject as ElasticFolder;
+                        ElasticFolder? folderInfo = context.Item.BackingObject as ElasticFolder;
                         <Button Clicked="@(() => FilterToFolder(folderInfo))">
                             @context.Item.Name
                         </Button>
@@ -296,7 +296,7 @@ else
             </Paragraph>
         </ModalBody>
         <ModalFooter>
-            <Button Color=Color.Secondary Clicked=@(() => _copyLinkModal.Hide())>Close</Button>
+            <Button Color=Color.Secondary Clicked=@(() => _copyLinkModal is not null ? _copyLinkModal.Hide() : Task.CompletedTask)>Close</Button>
             <Button Color=Color.Primary Clicked=RetryCopyLink>Copy again</Button>
         </ModalFooter>
     </ModalContent>
@@ -304,8 +304,8 @@ else
 
 @code {
     [CascadingParameter]
-    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
-    private string UserId { get; set; }
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string UserId { get; set; } = string.Empty;
 
     [Parameter]
     public EventCallback<string> OnFolderChanged { get; set; }
@@ -323,8 +323,8 @@ else
     }
 
     private List<ElasticFolder> Parents { get; set; } = new();
-    private List<FileWrapper> FilesAndFolders { get; set; }
-    public ElasticFolder CurrentFolder { get => _folder;
+    private List<FileWrapper> FilesAndFolders { get; set; } = new();
+    public ElasticFolder? CurrentFolder { get => _folder;
         set
         {
             if (_folder?.Id != value?.Id)
@@ -334,20 +334,20 @@ else
             }
         }
     }
-    private ElasticFolder _folder = null;
-    private Modal _newFolderModal;
-    private Validations _newFolderValidations;
+    private ElasticFolder? _folder;
+    private Modal? _newFolderModal;
+    private Validations? _newFolderValidations;
     private bool _newFolderValidatorsPassed;
-    private string _newFolderText;
+    private string? _newFolderText;
 
-    private Modal _renameModal;
-    private ShareModal _shareModal;
-    private Modal _copyLinkModal;
-    private string _copyLinkUrl;
-    private Validations _renameValidations;
+    private Modal? _renameModal;
+    private ShareModal? _shareModal;
+    private Modal? _copyLinkModal;
+    private string? _copyLinkUrl;
+    private Validations? _renameValidations;
     private bool _renameValidatorsPassed;
-    private string _renameText;
-    private FileWrapper _renameTarget;
+    private string? _renameText;
+    private FileWrapper? _renameTarget;
 
     private sealed record CutSelection(string Id, string DisplayName, bool IsFolder);
     private List<CutSelection> CutItems { get; set; } = new();
@@ -359,17 +359,17 @@ else
     private async void OpenNewFolderModal()
     {
         _newFolderText = null;
-        await _newFolderModal.Show();
+        await (_newFolderModal?.Show() ?? Task.CompletedTask);
     }
 
     private async void CloseNewFolderModal(bool isOk)
     {
-        if (isOk && (await _newFolderValidations.ValidateAll()))
+        if (isOk && _newFolderValidations is not null && await _newFolderValidations.ValidateAll())
         {
-            await NewFolder(_newFolderText);
+            await NewFolder(_newFolderText ?? "New Folder");
         }
         _newFolderText = null;
-        await _newFolderModal.Hide();
+        await (_newFolderModal?.Hide() ?? Task.CompletedTask);
     }
 
     //public void SortFiles()
@@ -388,8 +388,8 @@ else
     //    }
     //}
 
-    private string SearchQuery { get; set; }
-    private string ExecutedSearchQuery { get; set; }
+    private string? SearchQuery { get; set; }
+    private string? ExecutedSearchQuery { get; set; }
     private bool IsSearching { get; set; }
 
     public async Task PerformSearch()
@@ -406,7 +406,7 @@ else
         this.StateHasChanged();
     }
 
-    public async Task FilterToFolder(ElasticFolder folder, int delay = 0)
+    public async Task FilterToFolder(ElasticFolder? folder, int delay = 0)
     {
         IsSearching = false;
         SearchQuery = null;
@@ -451,7 +451,7 @@ else
     {
         _renameTarget = wrapper;
         _renameText = wrapper.BackingObject?.Name;
-        _renameModal.Show();
+        _renameModal?.Show();
     }
 
     private void RenameValidatorsChanged(ValidationsStatusChangedEventArgs e)
@@ -461,9 +461,9 @@ else
 
     private async Task CloseRenameModal(bool isOk)
     {
-        if (isOk && (await _renameValidations.ValidateAll()) && _renameTarget?.BackingObject is { } backing)
+        if (isOk && _renameValidations is not null && await _renameValidations.ValidateAll() && _renameTarget?.BackingObject is { } backing)
         {
-            backing.Name = _renameText;
+            backing.Name = _renameText ?? string.Empty;
             Logger.LogInformation("Renaming object ({Id}) to {Name}", backing.Id, backing.Name);
             if (backing is ElasticFileInfo fileInfo)
             {
@@ -476,7 +476,7 @@ else
             _renameTarget = null;
             await FilterToFolder(CurrentFolder, 1000);
         }
-        await _renameModal.Hide();
+        await (_renameModal?.Hide() ?? Task.CompletedTask);
     }
 
     private async Task OpenShareModal(FileWrapper wrapper)
@@ -485,7 +485,7 @@ else
         {
             return;
         }
-        await _shareModal.OpenAsync(wrapper.BackingObject, UserId);
+        await (_shareModal?.OpenAsync(wrapper.BackingObject, UserId) ?? Task.CompletedTask);
     }
 
     private async Task CopyShareLink(FileWrapper wrapper)
@@ -496,18 +496,18 @@ else
         }
         var path = wrapper.BackingObject is ElasticFolder ? $"/folder/{wrapper.BackingObject.Id}?root={wrapper.BackingObject.Id}" : $"/view/{wrapper.BackingObject.Id}";
         var url = NavigationManager.ToAbsoluteUri(path).ToString();
-        var displayName = wrapper.BackingObject is ElasticFileInfo file ? file.GetFileName() : wrapper.BackingObject.Name;
+        var displayName = wrapper.BackingObject is ElasticFileInfo file ? file.GetFileName() ?? wrapper.BackingObject.Name : wrapper.BackingObject.Name;
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
             Logger.LogInformation("Copied share link for {Id}", wrapper.BackingObject.Id);
-            ToastService.Success(null, $"Link to {displayName} copied to clipboard.");
+            await ToastService.Success(null, $"Link to {displayName} copied to clipboard.");
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Clipboard write failed for {Id}; showing copy modal", wrapper.BackingObject.Id);
             _copyLinkUrl = url;
-            await _copyLinkModal.Show();
+            await (_copyLinkModal?.Show() ?? Task.CompletedTask);
         }
     }
 
@@ -516,13 +516,13 @@ else
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", _copyLinkUrl);
-            await _copyLinkModal.Hide();
-            ToastService.Success(null, "Link copied to clipboard.");
+            await (_copyLinkModal?.Hide() ?? Task.CompletedTask);
+            await ToastService.Success(null, "Link copied to clipboard.");
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Clipboard retry failed");
-            ToastService.Warning(null, "Clipboard is still unavailable. Select the link above and copy it manually.");
+            await ToastService.Warning(null, "Clipboard is still unavailable. Select the link above and copy it manually.");
         }
     }
 
@@ -590,7 +590,7 @@ else
         }
         else
         {
-            ToastService.Warning(null, $"{failed.Count} item{(failed.Count == 1 ? "" : "s")} could not be moved here. They are still selected for moving.");
+            await ToastService.Warning(null, $"{failed.Count} item{(failed.Count == 1 ? "" : "s")} could not be moved here. They are still selected for moving.");
             StateHasChanged();
         }
     }
@@ -631,7 +631,7 @@ else
         var newFolder = new ElasticFolder
         {
             Name = folderName,
-            ParentId = CurrentFolder?.Id,
+            ParentId = CurrentFolder?.Id ?? string.Empty,
             UserId = UserId
         };
         Logger.LogInformation("Creating new folder {Name} under {ParentId}", newFolder.Name, newFolder.ParentId);

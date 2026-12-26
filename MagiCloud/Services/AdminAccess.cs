@@ -11,7 +11,7 @@ namespace MagiCloud.Services;
 /// </summary>
 public static class AdminAccess
 {
-    public static async Task<string> GetFirstUserIdAsync(ApplicationDbContext db)
+    public static async Task<string?> GetFirstUserIdAsync(ApplicationDbContext db)
         => await db.Database.SqlQueryRaw<string>("SELECT Id AS \"Value\" FROM AspNetUsers ORDER BY rowid LIMIT 1")
             .FirstOrDefaultAsync();
 

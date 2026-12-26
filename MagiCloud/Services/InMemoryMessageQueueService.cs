@@ -23,7 +23,7 @@ public class InMemoryMessageQueueService<T> : IMessageQueueService<T> where T : 
         return true;
     }
 
-    public Message<T> PopMessage()
+    public Message<T>? PopMessage()
     {
         if (_queue.TryPeek(out var message)
             && !(message.VisibilityTimeout.HasValue
@@ -38,7 +38,7 @@ public class InMemoryMessageQueueService<T> : IMessageQueueService<T> where T : 
         return null;
     }
 
-    public Message<T> PeekMessage()
+    public Message<T>? PeekMessage()
     {
         if (_queue.TryPeek(out var message)
             && !(message.VisibilityTimeout.HasValue

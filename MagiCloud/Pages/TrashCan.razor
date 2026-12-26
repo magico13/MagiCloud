@@ -65,10 +65,10 @@ else
 
 @code{
     [CascadingParameter]
-    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
-    private string UserId { get; set; }
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string UserId { get; set; } = string.Empty;
 
-    private List<ElasticObject> files;
+    private List<ElasticObject> files = [];
 
     protected async override Task OnAfterRenderAsync(bool firstRender)
     {

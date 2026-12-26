@@ -29,7 +29,7 @@ public class ShareService(
             .ToListAsync();
         return users
             .Where(u => !string.Equals(u.Id, excludeUserId, System.StringComparison.Ordinal))
-            .Select(u => (u.Id, u.Email))
+            .Select(u => (u.Id, u.Email ?? string.Empty))
             .ToList();
     }
 

@@ -84,12 +84,12 @@ else
 
 @code {
     [CascadingParameter]
-    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
-    protected string UserId { get; set; }
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    protected string UserId { get; set; } = string.Empty;
 
     [Parameter]
-    public string Id { get; set; }
-    protected ElasticFileInfo FileInfo { get; set; }
+    public string Id { get; set; } = string.Empty;
+    protected ElasticFileInfo FileInfo { get; set; } = default!;
     protected FileAccessResult? FileAccess { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

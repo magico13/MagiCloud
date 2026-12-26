@@ -10,7 +10,7 @@ namespace MagiCloud.Services.ChatServices;
 /// </summary>
 public static class ImageResizer
 {
-    public static byte[] ToJpeg(Stream input, int maxDimension = 1280, int quality = 80)
+    public static byte[]? ToJpeg(Stream input, int maxDimension = 1280, int quality = 80)
     {
         using var original = SKBitmap.Decode(input);
         if (original is null)

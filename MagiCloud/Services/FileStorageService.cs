@@ -50,6 +50,10 @@ public class FileStorageService
 
         var docId = await Elastic.IndexDocumentAsync(userId, fileInfo);
         var (result, doc) = await Elastic.GetDocumentAsync(userId, docId, false);
+        if (doc is null)
+        {
+            return FileAccessResult.NotFound;
+        }
         doc.Id = docId;
         if (result == FileAccessResult.FullAccess
             && doc != null

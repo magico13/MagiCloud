@@ -7,8 +7,8 @@ namespace MagiCloud.Services
     {
         bool AddMessage(T message);
         bool AddMessage(Message<T> message);
-        Message<T> PopMessage();
-        Message<T> PeekMessage();
+        Message<T>? PopMessage();
+        Message<T>? PeekMessage();
         IReadOnlyList<Message<T>> Snapshot();
     }
 }

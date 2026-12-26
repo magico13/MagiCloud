@@ -12,9 +12,9 @@ public class FileWrapper
         BackingObject = backing;
     }
 
-    public string Name { get; set; }
+    public string Name { get; set; } = string.Empty;
     //public string Path { get; set; }
-    public ElasticObject BackingObject { get; set; }
+    public ElasticObject BackingObject { get; set; } = null!;
 
     private DateTimeOffset? _lastUpdated;
     public DateTimeOffset? LastUpdated
@@ -22,7 +22,7 @@ public class FileWrapper
         get => BackingObject?.LastUpdated ?? _lastUpdated;
         set => _lastUpdated = value;
     }
-    public string MimeType => BackingObject is ElasticFileInfo info ? info?.MimeType : "folder";
+    public string MimeType => BackingObject is ElasticFileInfo info ? info.MimeType : "folder";
 
     private long? _size;
     public long? Size

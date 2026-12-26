@@ -73,22 +73,22 @@
     private int uploaded = 0;
     private int fileCount = 0;
     private List<string> errorMessages = new();
-    private FilePicker filePicker;
-    private Validations validations;
+    private FilePicker? filePicker;
+    private Validations? validations;
     private bool validatorsPassed;
-    private Modal remoteDownloadModal;
+    private Modal? remoteDownloadModal;
 
     [CascadingParameter]
-    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
-    private string UserId { get; set; }
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string UserId { get; set; } = string.Empty;
 
     [Parameter]
     public EventCallback OnUploadComplete { get; set; }
     [Parameter]
-    public string CurrentDirectoryId { get; set; }
+    public string CurrentDirectoryId { get; set; } = string.Empty;
 
-    private string UrlText { get; set; }
-    private string RemoteFileName { get; set; }
+    private string? UrlText { get; set; }
+    private string? RemoteFileName { get; set; }
     private bool RemoteDownloadInProgress { get; set; }
 
     protected async override Task OnInitializedAsync()
@@ -126,9 +126,9 @@
             }
             var info = new ElasticFileInfo
             {
-                Name = PathAnalog.GetFileNameWithoutExtension(file.Name),
+                Name = PathAnalog.GetFileNameWithoutExtension(file.Name) ?? string.Empty,
                 ParentId = CurrentDirectoryId,
-                Extension = extension,
+                Extension = extension ?? string.Empty,
                 MimeType = fileType,
                 LastModified = file.LastModified,
                 Size = file.Size
@@ -145,7 +145,7 @@
             file.ErrorMessage = ex.Message;
 
             // Forcibly tell the FilePicker that the upload ended without success
-            await filePicker.FileInputRef.UpdateFileEndedAsync(file, false, FileInvalidReason.UnexpectedError);
+            if (filePicker is not null) { await filePicker.FileInputRef.UpdateFileEndedAsync(file, false, FileInvalidReason.UnexpectedError); }
         }
     }
 
@@ -157,18 +157,18 @@
             await OnUploadComplete.InvokeAsync();
             // Give the user a moment to see the results, then clear the list.
             await Task.Delay(5000);
-            await filePicker.Clear(false);
+            await (filePicker?.Clear(false) ?? Task.CompletedTask);
         }
     }
 
     private async Task DownloadRemoteFile()
     {
         RemoteDownloadInProgress = true;
-        FileStream tempStream = null;
+        FileStream? tempStream = null;
         try
         {
             //TODO: When uploading into a folder that is public, the file should be public as well
-            if (await validations.ValidateAll() && Uri.TryCreate(UrlText, UriKind.Absolute, out var uri))
+            if (validations is not null && await validations.ValidateAll() && Uri.TryCreate(UrlText ?? string.Empty, UriKind.Absolute, out var uri))
             {
                 errorMessages.Clear();
                 var response = await Client.GetAsync(uri);
@@ -210,9 +210,9 @@
                     }
                     var info = new ElasticFileInfo
                     {
-                        Name = PathAnalog.GetFileNameWithoutExtension(name),
+                        Name = PathAnalog.GetFileNameWithoutExtension(name) ?? string.Empty,
                         ParentId = CurrentDirectoryId,
-                        Extension = extension,
+                        Extension = extension ?? string.Empty,
                         MimeType = contentType,
                         LastModified = lastModified,
                         Size = size ?? 0
@@ -222,7 +222,7 @@
                     await FileStorage.StoreFile(UserId, info, stream);
 
                     UrlText = null;
-                    await validations.ClearAll();
+                    await (validations?.ClearAll() ?? Task.CompletedTask);
                     await OnUploadComplete.InvokeAsync();
                 }
                 else
@@ -250,7 +250,7 @@
 
         if (!validatorsPassed && e.Status == ValidationStatus.None)
         {
-            validatorsPassed = await validations.ValidateAll();
+            validatorsPassed = validations is not null && await validations.ValidateAll();
         }
     }
 
@@ -258,13 +258,13 @@
     {
         UrlText = null;
         RemoteFileName = null;
-        await remoteDownloadModal.Show();
+        await (remoteDownloadModal?.Show() ?? Task.CompletedTask);
     }
 
     private async void CloseRemoteDownloadModal(bool isOk)
     {
-        await remoteDownloadModal.Hide();
-        if (isOk && (await validations.ValidateAll()))
+        await (remoteDownloadModal?.Hide() ?? Task.CompletedTask);
+        if (isOk && validations is not null && await validations.ValidateAll())
         {
             await DownloadRemoteFile();
         }

@@ -163,7 +163,7 @@ var app = builder.Build();
 EnsureSqliteDirectoryExists(connectionString);
 EnsureSqliteDirectoryExists(storageSettings.ConnectionString);
 
-static void EnsureSqliteDirectoryExists(string connectionString)
+static void EnsureSqliteDirectoryExists(string? connectionString)
 {
     if (string.IsNullOrWhiteSpace(connectionString))
     {

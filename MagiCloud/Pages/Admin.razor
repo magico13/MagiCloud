@@ -280,22 +280,22 @@
 
 @code {
     private bool IsAdmin { get; set; }
-    private string CurrentUserId { get; set; }
-    private UserStats SelfStats { get; set; }
+    private string CurrentUserId { get; set; } = string.Empty;
+    private UserStats? SelfStats { get; set; }
     private bool RegistrationEnabled { get; set; }
-    private List<UserStats> Users { get; set; }
-    private List<ServiceHealthEntry> ServiceHealth { get; set; }
-    private CancellationTokenSource QueueRefreshCts { get; set; }
+    private List<UserStats>? Users { get; set; }
+    private List<ServiceHealthEntry>? ServiceHealth { get; set; }
+    private CancellationTokenSource? QueueRefreshCts { get; set; }
 
     private bool ReprocessForce { get; set; }
-    private string ReprocessMimeTypes { get; set; }
+    private string? ReprocessMimeTypes { get; set; }
     private bool Reprocessing { get; set; }
-    private string ReprocessMessage { get; set; }
+    private string? ReprocessMessage { get; set; }
     private int QueueCount { get; set; }
     private List<string> QueuePreview { get; set; } = new();
-    private EncryptionStatus EncryptionStatus { get; set; }
+    private EncryptionStatus? EncryptionStatus { get; set; }
     private bool EncryptionReencrypting { get; set; }
-    private string EncryptionMessage { get; set; }
+    private string? EncryptionMessage { get; set; }
     private IDisposable? ReencryptSubscription { get; set; }
     private ReencryptProgress? EncryptionProgress { get; set; }
     private int EncryptionProgressPercent => EncryptionProgress is { Total: > 0 }
@@ -445,7 +445,7 @@
     private sealed class GogglesStatus
     {
         [JsonPropertyName("status")]
-        public string Status { get; set; }
+        public string? Status { get; set; }
         [JsonPropertyName("supportsOCR")]
         public bool SupportsOCR { get; set; }
         [JsonPropertyName("supportsAudioTranscription")]
@@ -515,28 +515,38 @@
         ReencryptSubscription?.Dispose();
         EncryptionProgress = ReencryptService.CurrentProgress;
         ReencryptSubscription = ReencryptService.Subscribe(
-            progress => _ = InvokeAsync(() =>
+            OnReencryptProgress,
+            OnReencryptCompleted);
+    }
+
+    private async void OnReencryptProgress(ReencryptProgress progress)
+    {
+        await InvokeAsync(() =>
+        {
+            EncryptionProgress = progress;
+            StateHasChanged();
+        });
+    }
+
+    private async void OnReencryptCompleted(ReencryptRunResult result)
+    {
+        await InvokeAsync(async () =>
+        {
+            EncryptionReencrypting = false;
+            EncryptionProgress = null;
+            if (result.Error is not null)
             {
-                EncryptionProgress = progress;
-                StateHasChanged();
-            }),
-            result => _ = InvokeAsync(async () =>
+                EncryptionMessage = $"Re-encryption failed: {result.Error.Message}";
+                await ToastService.Warning(null, EncryptionMessage);
+            }
+            else
             {
-                EncryptionReencrypting = false;
-                EncryptionProgress = null;
-                if (result.Error is not null)
-                {
-                    EncryptionMessage = $"Re-encryption failed: {result.Error.Message}";
-                    ToastService.Warning(null, EncryptionMessage);
-                }
-                else
-                {
-                    EncryptionMessage = $"Re-encrypted {result.Rewritten} file(s) to key version {EncryptionStatus?.LatestVersion}.";
-                    ToastService.Success(null, EncryptionMessage);
-                }
-                EncryptionStatus = await ReencryptService.GetStatusAsync();
-                StateHasChanged();
-            }));
+                EncryptionMessage = $"Re-encrypted {result.Rewritten} file(s) to key version {EncryptionStatus?.LatestVersion}.";
+                await ToastService.Success(null, EncryptionMessage);
+            }
+            EncryptionStatus = await ReencryptService.GetStatusAsync();
+            StateHasChanged();
+        });
     }
 
     private async Task GenerateKeyAsync()
@@ -544,9 +554,9 @@
         var version = await KeyRing.CreateNewKeyAsync();
         EncryptionStatus = await ReencryptService.GetStatusAsync();
         EncryptionMessage = $"Created encryption key version {version}. New uploads will use it; run re-encryption to convert existing files.";
-        ToastService.Success(null, EncryptionMessage);
+        await ToastService.Success(null, EncryptionMessage);
     }
 
     [CascadingParameter]
-    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 }

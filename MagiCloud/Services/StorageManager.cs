@@ -16,26 +16,26 @@ public class StorageManager(ILogger<StorageManager> logger,
     public IStorageFileRepository Files { get; } = files;
     public IStorageFolderRepository Folders { get; } = folders;
 
-    public async Task<(List<ElasticFolder> folders, List<ElasticFileInfo> files)> GetFolderContentsAsync(string userId, string folderId, bool onlyOwned = true)
+    public async Task<(List<ElasticFolder> folders, List<ElasticFileInfo> files)> GetFolderContentsAsync(string userId, string? folderId, bool onlyOwned = true)
     {
         if (string.IsNullOrWhiteSpace(userId))
         {
-            return (null, null);
+            return ([], []);
         }
 
-        var (access, folder) = await Folders.GetFolderAsync(userId, folderId);
+        var (access, folder) = await Folders.GetFolderAsync(userId, folderId ?? string.Empty);
         if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
         {
             return ([], []);
         }
 
-        var folders = await Folders.GetFoldersInFolderAsync(folderId);
+        var folders = await Folders.GetFoldersInFolderAsync(folderId ?? string.Empty);
         folders = folders
             .Where(f => f.UserId == userId ||
                 !onlyOwned && StorageAccess.DetermineAccessForUser(userId, f) is FileAccessResult.ReadOnly)
             .ToList();
 
-        var files = await Folders.GetFilesInFolderAsync(folderId);
+        var files = await Folders.GetFilesInFolderAsync(folderId ?? string.Empty);
         files = files
             .Where(f => f.UserId == userId ||
                 !onlyOwned && StorageAccess.DetermineAccessForUser(userId, f) is FileAccessResult.ReadOnly)
@@ -44,7 +44,7 @@ public class StorageManager(ILogger<StorageManager> logger,
         return (folders, files);
     }
 
-    public async Task<bool> MoveFileAsync(string userId, string fileId, string newFolderId)
+    public async Task<bool> MoveFileAsync(string userId, string fileId, string? newFolderId)
     {
         var (access, currentFile) = await Files.GetDocumentAsync(userId, fileId, false);
         if (access != FileAccessResult.FullAccess || currentFile is null)
@@ -58,7 +58,7 @@ public class StorageManager(ILogger<StorageManager> logger,
         }
 
         // Root items have no folder row; only validate the destination.
-        var (newFolderAccess, newFolder) = await Folders.GetFolderAsync(userId, newFolderId);
+        var (newFolderAccess, newFolder) = await Folders.GetFolderAsync(userId, newFolderId ?? string.Empty);
         if (newFolderAccess != FileAccessResult.FullAccess
             || (newFolder is null && !string.IsNullOrWhiteSpace(newFolderId)))
         {
@@ -78,7 +78,7 @@ public class StorageManager(ILogger<StorageManager> logger,
         }
     }
 
-    public async Task<bool> MoveFolderAsync(string userId, string folderId, string newFolderId)
+    public async Task<bool> MoveFolderAsync(string userId, string folderId, string? newFolderId)
     {
         var (access, currentFolder) = await Folders.GetFolderAsync(userId, folderId);
         if (access != FileAccessResult.FullAccess || currentFolder is null)
@@ -107,7 +107,7 @@ public class StorageManager(ILogger<StorageManager> logger,
             ancestorId = ancestor.ParentId;
         }
 
-        var (newFolderAccess, newFolder) = await Folders.GetFolderAsync(userId, newFolderId);
+        var (newFolderAccess, newFolder) = await Folders.GetFolderAsync(userId, newFolderId ?? string.Empty);
         if (newFolderAccess != FileAccessResult.FullAccess
             || (newFolder is null && !string.IsNullOrWhiteSpace(newFolderId)))
         {
@@ -119,7 +119,7 @@ public class StorageManager(ILogger<StorageManager> logger,
         return id == folderId;
     }
 
-    public async Task<string> GetFullPathForFile(string userId, string fileId)
+    public async Task<string?> GetFullPathForFile(string userId, string fileId)
     {
         var (access, currentFile) = await Files.GetDocumentAsync(userId, fileId, false);
         if (access != FileAccessResult.FullAccess || currentFile is null)
@@ -132,7 +132,7 @@ public class StorageManager(ILogger<StorageManager> logger,
         while (!string.IsNullOrWhiteSpace(parentId))
         {
             var (folderAccess, folderInfo) = await Folders.GetFolderAsync(userId, parentId);
-            if (folderAccess is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
+            if (folderAccess is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly) || folderInfo is null)
             {
                 logger.LogWarning(
                     "Reached folder without read access while iterating tree. User {UserId} Folder {FolderId}",
@@ -153,7 +153,7 @@ public class StorageManager(ILogger<StorageManager> logger,
         while (!string.IsNullOrWhiteSpace(parentId))
         {
             var (folderAccess, folderInfo) = await Folders.GetFolderAsync(userId, parentId);
-            if (folderAccess is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
+            if (folderAccess is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly) || folderInfo is null)
             {
                 logger.LogWarning(
                     "Reached folder without read access while iterating tree. User {UserId} Folder {FolderId}",
@@ -183,7 +183,7 @@ public class StorageManager(ILogger<StorageManager> logger,
             else
             {
                 var (access, sourceFile) = await Files.GetDocumentAsync(userId, elasticObject.Id, false);
-                if (access is FileAccessResult.FullAccess)
+                if (access is FileAccessResult.FullAccess && sourceFile is not null)
                 {
                     sourceFile.IsDeleted = true;
                     var id = await Files.IndexDocumentAsync(userId, sourceFile);
@@ -199,7 +199,7 @@ public class StorageManager(ILogger<StorageManager> logger,
         {
             var sourceFolder = await Folders.GetFolderByIdAsync(elasticObject.Id);
             var (folders, files) = await GetFolderContentsAsync(userId, elasticObject.Id, true);
-            if (StorageAccess.DetermineAccessForUser(userId, sourceFolder) is FileAccessResult.FullAccess)
+            if (sourceFolder is not null && StorageAccess.DetermineAccessForUser(userId, sourceFolder) is FileAccessResult.FullAccess)
             {
                 if (permanentDelete)
                 {

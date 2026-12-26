@@ -36,7 +36,7 @@ public class StorageFileRepository(
         return rows.Select(ToSearchResult).ToList();
     }
 
-    public async Task<(FileAccessResult, ElasticFileInfo)> GetDocumentAsync(string userId, string id, bool includeText)
+    public async Task<(FileAccessResult, ElasticFileInfo?)> GetDocumentAsync(string userId, string id, bool includeText)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var file = await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id);
@@ -59,7 +59,7 @@ public class StorageFileRepository(
         };
     }
 
-    public async Task<ElasticFileInfo> GetDocumentByIdAsync(string id, bool includeText)
+    public async Task<ElasticFileInfo?> GetDocumentByIdAsync(string id, bool includeText)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var file = await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id);
@@ -147,7 +147,7 @@ public class StorageFileRepository(
         return results;
     }
 
-    public async Task<(FileAccessResult, ElasticFileInfo)> FindDocumentByNameAsync(string userId, string filename, string extension, string parentId)
+    public async Task<(FileAccessResult, ElasticFileInfo?)> FindDocumentByNameAsync(string userId, string filename, string extension, string parentId)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var file = await db.Files.AsNoTracking()
@@ -190,7 +190,7 @@ public class StorageFileRepository(
         if (!string.IsNullOrWhiteSpace(file.Id))
         {
             var (getResult, existing) = await GetDocumentAsync(userId, file.Id, true);
-            if (getResult == FileAccessResult.FullAccess)
+            if (getResult == FileAccessResult.FullAccess && existing is not null)
             {
                 CopyExistingAttributes(file, existing);
                 shouldCheckName = !string.Equals(file.Name, existing.Name, StringComparison.CurrentCultureIgnoreCase)
@@ -198,14 +198,14 @@ public class StorageFileRepository(
             }
             else
             {
-                file.Id = null;
+                file.Id = string.Empty;
             }
         }
 
         if (shouldCheckName)
         {
             var (findResult, existingByName) = await FindDocumentByNameAsync(userId, file.Name, file.Extension, file.ParentId);
-            if (findResult != FileAccessResult.NotFound)
+            if (findResult != FileAccessResult.NotFound && existingByName is not null)
             {
                 if (findResult == FileAccessResult.FullAccess
                     && (string.IsNullOrEmpty(file.Id) || file.Id == existingByName.Id))
@@ -293,10 +293,10 @@ public class StorageFileRepository(
 
     private static void CopyExistingAttributes(ElasticFileInfo newFile, ElasticFileInfo existingFile)
     {
-        newFile.Hash = existingFile?.Hash;
-        newFile.Size = existingFile?.Size ?? 0;
-        newFile.MimeType = existingFile?.MimeType;
-        newFile.Text ??= existingFile?.Text;
+        newFile.Hash = existingFile.Hash;
+        newFile.Size = existingFile.Size;
+        newFile.MimeType = existingFile.MimeType;
+        newFile.Text ??= existingFile.Text;
         // ParentId is deliberately not copied: the caller sets the desired
         // parent (e.g. when moving a file), and copying the old value here
         // would silently undo the move.

@@ -40,7 +40,7 @@ public class ExtractionHelper
         _dataManager = dataManager;
     }
 
-    public async Task<(string text, string contentType)> ExtractTextAsync(Stream stream, string filename, string contentType)
+    public async Task<(string? text, string contentType)> ExtractTextAsync(Stream stream, string filename, string contentType)
     {
         // Call the Goggles API to extract text from the file
         if (string.IsNullOrEmpty(contentType))
@@ -57,7 +57,7 @@ public class ExtractionHelper
                 continue;
             }
             var statusUri = new Uri(baseUri, $"api/status/support?contentType={Uri.EscapeDataString(contentType)}");
-            HttpResponseMessage statusResponse = null;
+            HttpResponseMessage? statusResponse = null;
             try
             {
                 statusResponse = await _statusClient.GetAsync(statusUri);
@@ -96,11 +96,11 @@ public class ExtractionHelper
 
                             //We'll merge the text and description together into one text blob
                             var finalText = string.Empty;
-                            if (result.TryGetValue("text", out var text) && !string.IsNullOrWhiteSpace(text))
+                            if (result is not null && result.TryGetValue("text", out var text) && !string.IsNullOrWhiteSpace(text))
                             {
                                 finalText = text;
                             }
-                            if (result.TryGetValue("description", out var description) && !string.IsNullOrWhiteSpace(description))
+                            if (result is not null && result.TryGetValue("description", out var description) && !string.IsNullOrWhiteSpace(description))
                             {
 
                                 finalText += $"\n{description}";
@@ -109,7 +109,7 @@ public class ExtractionHelper
                             // If we got text, return it. Otherwise we try the next server
                             if (!string.IsNullOrWhiteSpace(finalText))
                             {
-                                var newContentType = result.TryGetValue("contentType", out var contentTypeValue) ? contentTypeValue : contentType;
+                                var newContentType = result is not null && result.TryGetValue("contentType", out var contentTypeValue) ? contentTypeValue : contentType;
                                 return (finalText.Trim(), newContentType);
                             }
                         }
@@ -124,7 +124,7 @@ public class ExtractionHelper
         return (null, contentType);
     }
 
-    internal async Task<(bool updated, string text, string contentType)> ExtractTextAsync(string docId, bool force = false)
+    internal async Task<(bool updated, string? text, string? contentType)> ExtractTextAsync(string docId, bool force = false)
     {
         var doc = await _elasticManager.GetDocumentByIdAsync(docId, !force);
         if (doc is null)

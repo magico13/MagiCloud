@@ -13,11 +13,11 @@ public interface IStorageFileRepository
 {
     Task<FileAccessResult> DeleteFileAsync(string userId, string id);
 
-    Task<(FileAccessResult, ElasticFileInfo)> FindDocumentByNameAsync(string userId, string filename, string extension, string parentId);
+    Task<(FileAccessResult, ElasticFileInfo?)> FindDocumentByNameAsync(string userId, string filename, string extension, string parentId);
 
-    Task<(FileAccessResult, ElasticFileInfo)> GetDocumentAsync(string userId, string id, bool includeText);
+    Task<(FileAccessResult, ElasticFileInfo?)> GetDocumentAsync(string userId, string id, bool includeText);
 
-    Task<ElasticFileInfo> GetDocumentByIdAsync(string id, bool includeText);
+    Task<ElasticFileInfo?> GetDocumentByIdAsync(string id, bool includeText);
 
     Task<List<SearchResult>> GetDocumentsAsync(string userId, bool? deleted = null);
 
@@ -32,15 +32,15 @@ public interface IStorageFolderRepository
 {
     Task<FileAccessResult> DeleteFolderAsync(string userId, string folderId);
 
-    Task<string> UpsertFolderAsync(string userId, ElasticFolder folder);
+    Task<string?> UpsertFolderAsync(string userId, ElasticFolder folder);
 
     Task<List<ElasticFileInfo>> GetFilesInFolderAsync(string folderId);
 
-    Task<(FileAccessResult accessLevel, ElasticFolder folder)> GetFolderAsync(string userId, string folderId);
+    Task<(FileAccessResult accessLevel, ElasticFolder? folder)> GetFolderAsync(string userId, string folderId);
 
     Task<List<ElasticFolder>> GetFoldersAsync(string userId, bool? deleted = null);
 
-    Task<ElasticFolder> GetFolderByIdAsync(string id);
+    Task<ElasticFolder?> GetFolderByIdAsync(string id);
 
     Task<List<ElasticFolder>> GetFoldersInFolderAsync(string folderId);
 }

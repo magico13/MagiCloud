@@ -11,7 +11,7 @@ namespace MagiCloud.Storage;
 /// </summary>
 public static class FtsQueryBuilder
 {
-    public static string Build(string query)
+    public static string? Build(string query)
     {
         if (string.IsNullOrWhiteSpace(query))
         {

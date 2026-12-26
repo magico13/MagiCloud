@@ -20,7 +20,7 @@ public class TextExtractionQueueBackgroundService(
     public int DefaultMaxAttempts { get; set; } = 5;
     public TimeSpan PollingPeriod { get; set; } = TimeSpan.FromSeconds(1);
 
-    private async Task ProcessMessage(Message<string> message)
+    private async Task ProcessMessage(Message<string>? message)
     {
         var fileId = message?.Content;
         if (string.IsNullOrWhiteSpace(fileId))
@@ -35,6 +35,11 @@ public class TextExtractionQueueBackgroundService(
             // Then update the file in Elastic
             logger.LogInformation("Text Processing for file: {FileId}", fileId);
             var (_, text, contentType) = await extractionHelper.ExtractTextAsync(fileId, true);
+            if (contentType is null)
+            {
+                logger.LogWarning("No content type for file {FileId}; skipping text update.", fileId);
+                return;
+            }
             // Update the document with the new text
             if (!string.IsNullOrEmpty(text))
             {
@@ -54,7 +59,7 @@ public class TextExtractionQueueBackgroundService(
         {
             // Log error and retry, but drop the message once attempts are exhausted
             logger.LogError(ex, "Error processing file {FileId}: {Message}", fileId, ex.Message);
-            if (message.RetryCount < DefaultMaxAttempts)
+            if (message is not null && message.RetryCount < DefaultMaxAttempts)
             {
                 extractionQueueWrapper.AddMessage(message);
             }
@@ -72,8 +77,8 @@ public class TextExtractionQueueBackgroundService(
             try
             {
                 // while there are messages, process them as fast as possible
-                Message<string> message;
-                while ((message = extractionQueueWrapper.PopMessage()) != null
+                Message<string>? message;
+                while ((message = extractionQueueWrapper.PopMessage()) is not null
                     && !stoppingToken.IsCancellationRequested)
                 {
                     await ProcessMessage(message);

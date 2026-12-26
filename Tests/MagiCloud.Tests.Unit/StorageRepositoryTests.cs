@@ -53,18 +53,18 @@ public class StorageRepositoryTests : IDisposable
     private StorageManager CreateStorageManager()
         => new(NullLogger<StorageManager>.Instance, CreateFileRepo(), CreateFolderRepo());
 
-    private static ElasticFolder MakeFolder(string name, string userId, string parentId = "") => new()
+    private static ElasticFolder MakeFolder(string name, string userId, string? parentId = "") => new()
     {
         Name = name,
-        ParentId = parentId,
+        ParentId = parentId ?? string.Empty,
         UserId = userId,
     };
 
-    private static ElasticFileInfo MakeFile(string name, string userId, string parentId = "", string extension = "txt") => new()
+    private static ElasticFileInfo MakeFile(string name, string userId, string? parentId = "", string extension = "txt") => new()
     {
         Name = name,
         Extension = extension,
-        ParentId = parentId,
+        ParentId = parentId ?? string.Empty,
         UserId = userId,
         MimeType = "text/plain",
         Size = 42,
@@ -80,7 +80,7 @@ public class StorageRepositoryTests : IDisposable
 
         var (access, doc) = await repo.GetDocumentAsync("user-1", id, includeText: true);
         access.Should().Be(FileAccessResult.FullAccess);
-        doc.Name.Should().Be("notes");
+        doc!.Name.Should().Be("notes");
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class StorageRepositoryTests : IDisposable
 
         var (access, doc) = await repo.GetDocumentAsync("user-1", id, includeText: false);
         access.Should().Be(FileAccessResult.FullAccess);
-        doc.ParentId.Should().Be(string.Empty);
+        doc!.ParentId.Should().Be(string.Empty);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class StorageRepositoryTests : IDisposable
         var rootFiles = await folders.GetFilesInFolderAsync(string.Empty);
         rootFiles.Select(f => f.Id).Should().ContainSingle().Which.Should().Be(rootId);
 
-        var childFiles = await folders.GetFilesInFolderAsync(folderId);
+        var childFiles = await folders.GetFilesInFolderAsync(folderId ?? string.Empty);
         childFiles.Should().ContainSingle().Which.Name.Should().Be("nested");
     }
 
@@ -195,9 +195,9 @@ public class StorageRepositoryTests : IDisposable
         (await manager.MoveFileAsync("user-1", fileId, destId)).Should().BeTrue();
 
         var (_, doc) = await CreateFileRepo().GetDocumentAsync("user-1", fileId, includeText: false);
-        doc.ParentId.Should().Be(destId);
-        (await CreateFolderRepo().GetFilesInFolderAsync(sourceId)).Should().BeEmpty();
-        (await CreateFolderRepo().GetFilesInFolderAsync(destId)).Should().ContainSingle().Which.Id.Should().Be(fileId);
+        doc!.ParentId.Should().Be(destId);
+        (await CreateFolderRepo().GetFilesInFolderAsync(sourceId ?? string.Empty)).Should().BeEmpty();
+        (await CreateFolderRepo().GetFilesInFolderAsync(destId ?? string.Empty)).Should().ContainSingle().Which.Id.Should().Be(fileId);
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public class StorageRepositoryTests : IDisposable
         (await manager.MoveFileAsync("user-1", fileId, null)).Should().BeTrue();
 
         var (_, doc) = await CreateFileRepo().GetDocumentAsync("user-1", fileId, includeText: false);
-        doc.ParentId.Should().Be(string.Empty);
+        doc!.ParentId.Should().Be(string.Empty);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public class StorageRepositoryTests : IDisposable
         (await manager.MoveFileAsync("user-1", fileId, destId)).Should().BeFalse();
 
         var (_, doc) = await CreateFileRepo().GetDocumentAsync("user-1", fileId, includeText: false);
-        doc.ParentId.Should().Be(sourceId);
+        doc!.ParentId.Should().Be(sourceId);
     }
 
     [Fact]
@@ -246,10 +246,10 @@ public class StorageRepositoryTests : IDisposable
         var destId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("dest", "user-1"));
         var childId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("child", "user-1", parentId: sourceId));
 
-        (await manager.MoveFolderAsync("user-1", childId, destId)).Should().BeTrue();
+        (await manager.MoveFolderAsync("user-1", childId ?? string.Empty, destId ?? string.Empty)).Should().BeTrue();
 
-        var moved = await CreateFolderRepo().GetFolderByIdAsync(childId);
-        moved.ParentId.Should().Be(destId);
+        var moved = await CreateFolderRepo().GetFolderByIdAsync(childId ?? string.Empty);
+        moved!.ParentId.Should().Be(destId);
     }
 
     [Fact]
@@ -260,11 +260,11 @@ public class StorageRepositoryTests : IDisposable
         var childId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("child", "user-1", parentId: parentId));
         var grandchildId = await CreateFolderRepo().UpsertFolderAsync("user-1", MakeFolder("grandchild", "user-1", parentId: childId));
 
-        (await manager.MoveFolderAsync("user-1", parentId, childId)).Should().BeFalse();
-        (await manager.MoveFolderAsync("user-1", parentId, grandchildId)).Should().BeFalse();
-        (await manager.MoveFolderAsync("user-1", parentId, parentId)).Should().BeFalse();
+        (await manager.MoveFolderAsync("user-1", parentId ?? string.Empty, childId ?? string.Empty)).Should().BeFalse();
+        (await manager.MoveFolderAsync("user-1", parentId ?? string.Empty, grandchildId ?? string.Empty)).Should().BeFalse();
+        (await manager.MoveFolderAsync("user-1", parentId ?? string.Empty, parentId ?? string.Empty)).Should().BeFalse();
 
-        (await CreateFolderRepo().GetFolderByIdAsync(parentId)).ParentId.Should().Be(string.Empty);
+        (await CreateFolderRepo().GetFolderByIdAsync(parentId ?? string.Empty))!.ParentId.Should().Be(string.Empty);
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public class StorageRepositoryTests : IDisposable
 
         var (grantedAccess, doc) = await files.GetDocumentAsync("grantee-1", id, includeText: false);
         grantedAccess.Should().Be(FileAccessResult.ReadOnly);
-        doc.Name.Should().Be("secret");
+        doc!.Name.Should().Be("secret");
         (await files.GetDocumentAsync("owner-1", id, includeText: false)).Item1.Should().Be(FileAccessResult.FullAccess);
 
         await shares.RevokeAsync(id, "grantee-1");
@@ -322,12 +322,12 @@ public class StorageRepositoryTests : IDisposable
         var childId = await folders.UpsertFolderAsync("owner-1", MakeFolder("child", "owner-1", parentId: parentId));
         var fileId = await CreateFileRepoWithShares().IndexDocumentAsync("owner-1", MakeFile("nested", "owner-1", parentId: childId));
 
-        await shares.GrantAsync(parentId, ShareService.FolderType, "owner-1", "grantee-1", "owner@example.com");
-        await shares.GrantAsync(childId, ShareService.FolderType, "owner-1", "grantee-1", "owner@example.com");
+        await shares.GrantAsync(parentId ?? string.Empty, ShareService.FolderType, "owner-1", "grantee-1", "owner@example.com");
+        await shares.GrantAsync(childId ?? string.Empty, ShareService.FolderType, "owner-1", "grantee-1", "owner@example.com");
         await shares.GrantAsync(fileId, ShareService.FileType, "owner-1", "grantee-1", "owner@example.com");
 
-        (await folders.GetFolderAsync("grantee-1", parentId)).accessLevel.Should().Be(FileAccessResult.ReadOnly);
-        (await folders.GetFolderAsync("grantee-1", childId)).accessLevel.Should().Be(FileAccessResult.ReadOnly);
+        (await folders.GetFolderAsync("grantee-1", parentId ?? string.Empty)).accessLevel.Should().Be(FileAccessResult.ReadOnly);
+        (await folders.GetFolderAsync("grantee-1", childId ?? string.Empty)).accessLevel.Should().Be(FileAccessResult.ReadOnly);
         (await CreateFileRepoWithShares().GetDocumentAsync("grantee-1", fileId, includeText: false)).Item1
             .Should().Be(FileAccessResult.ReadOnly);
     }

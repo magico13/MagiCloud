@@ -74,7 +74,7 @@ public class FileCipherTests
     }
 
     [Fact]
-    public void Encrypted_stream_seeks_and_reads_blocks_independently()
+    public async Task Encrypted_stream_seeks_and_reads_blocks_independently()
     {
         var plaintext = MakePlaintext(200_000);
         var path = Path.Combine(Path.GetTempPath(), $"cipher-{Guid.NewGuid():N}.bin");
@@ -83,7 +83,7 @@ public class FileCipherTests
             using (var file = File.Create(path))
             {
                 using var input = new MemoryStream(plaintext);
-                FileCipher.EncryptAsync(input, file, Key, 1).GetAwaiter().GetResult();
+                await FileCipher.EncryptAsync(input, file, Key, 1);
             }
             using var stream = new EncryptedFileStream(path, Key);
             stream.Length.Should().Be(plaintext.Length);
@@ -225,7 +225,6 @@ public class FileCipherTests
             .AddDbContext<ApplicationDbContext>(o => o.UseSqlite($"Data Source={dbPath}"))
             .BuildServiceProvider();
         var ring = new EncryptionKeyRing(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<EncryptionKeyRing>.Instance);
-        return (ring, dbPath);
         return (ring, dbPath);
     }
 

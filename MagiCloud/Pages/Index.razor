@@ -18,12 +18,12 @@
 @code
 {
     [CascadingParameter]
-    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
-    private string UserId { get; set; }
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string UserId { get; set; } = string.Empty;
 
-    private string CurrentFolderId { get; set; }
+    private string CurrentFolderId { get; set; } = string.Empty;
 
-    private FilesComponent FileComponent { get; set; }
+    private FilesComponent FileComponent { get; set; } = default!;
 
     protected override async Task OnInitializedAsync()
     {

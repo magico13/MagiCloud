@@ -2,7 +2,7 @@ namespace MagiCloud.Configuration;
 
 public class AssistantSettings
 {
-    public string OpenAIKey { get; set; }
+    public string? OpenAIKey { get; set; }
 
     /// <summary>
     /// Base URL of the OpenAI-compatible API. Defaults to OpenAI; point at a

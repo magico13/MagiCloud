@@ -15,7 +15,7 @@ public class StorageFolderRepository(
 {
     private const int MaxResults = 10000;
 
-    public async Task<string> UpsertFolderAsync(string userId, ElasticFolder folder)
+    public async Task<string?> UpsertFolderAsync(string userId, ElasticFolder folder)
     {
         if (string.IsNullOrWhiteSpace(folder.Name) || string.IsNullOrWhiteSpace(userId))
         {
@@ -106,7 +106,7 @@ public class StorageFolderRepository(
         return files;
     }
 
-    public async Task<(FileAccessResult accessLevel, ElasticFolder folder)> GetFolderAsync(string userId, string folderId)
+    public async Task<(FileAccessResult accessLevel, ElasticFolder? folder)> GetFolderAsync(string userId, string folderId)
     {
         if (string.IsNullOrWhiteSpace(folderId))
         {
@@ -141,14 +141,14 @@ public class StorageFolderRepository(
             .ToListAsync();
     }
 
-    public async Task<ElasticFolder> GetFolderByIdAsync(string id)
+    public async Task<ElasticFolder?> GetFolderByIdAsync(string id)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
             return new ElasticFolder
             {
-                Id = null,
-                ParentId = null,
+                Id = string.Empty,
+                ParentId = string.Empty,
             };
         }
         await using var db = await dbFactory.CreateDbContextAsync();

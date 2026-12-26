@@ -31,7 +31,7 @@ public class AdminController : ControllerBase
 
     [HttpPost]
     [Route("extractText")]
-    public async Task<IActionResult> ExtractText([FromQuery] bool force = false, [FromQuery] string mimeTypes = null)
+    public async Task<IActionResult> ExtractText([FromQuery] bool force = false, [FromQuery] string? mimeTypes = null)
     {
         // run text extraction on all docs that are missing text
         // if force is true then do it for docs that already have text as well

@@ -81,16 +81,16 @@ else
 
 @code {
     [CascadingParameter]
-    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
     [Parameter]
-    public string Id { get; set; }
+    public string Id { get; set; } = string.Empty;
 
     [SupplyParameterFromQuery]
-    public string Root { get; set; }
+    public string? Root { get; set; }
 
     private string RootId => string.IsNullOrWhiteSpace(Root) ? Id : Root;
-    private ElasticFolder Folder { get; set; }
+    private ElasticFolder? Folder { get; set; }
     private List<ElasticFolder> Subfolders { get; set; } = new();
     private List<ElasticFileInfo> Files { get; set; } = new();
     private List<Crumb> Breadcrumb { get; set; } = new();

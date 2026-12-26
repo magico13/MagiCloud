@@ -187,7 +187,7 @@ Chatting with user {0} (id={1}), Chat Start Time: {2}.
         string username,
         string userId,
         string additionalContext,
-        ElasticFileInfo fileContext = null)
+        ElasticFileInfo? fileContext = null)
     {
         if (string.IsNullOrEmpty(initialRequest.Model))
         {

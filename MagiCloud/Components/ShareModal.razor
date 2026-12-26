@@ -87,7 +87,7 @@
             }
         </ModalBody>
         <ModalFooter>
-            <Button Color="Color.Secondary" Clicked="@(() => _modal.Hide())">Close</Button>
+            <Button Color="Color.Secondary" Clicked="@(() => _modal is not null ? _modal.Hide() : Task.CompletedTask)">Close</Button>
         </ModalFooter>
     </ModalContent>
 </Modal>
@@ -97,16 +97,16 @@
     [Parameter]
     public EventCallback OnVisibilityChanged { get; set; }
 
-    private Modal _modal;
-    private ElasticObject Target { get; set; }
-    private string DisplayName => Target is ElasticFileInfo file ? file.GetFileName() : Target?.Name ?? string.Empty;
+    private Modal? _modal;
+    private ElasticObject? Target { get; set; }
+    private string DisplayName => Target is ElasticFileInfo file ? file.GetFileName() ?? string.Empty : Target?.Name ?? string.Empty;
     private string _ownerId = string.Empty;
     private List<(string Id, string Email)> _candidates = new();
     private List<(ShareGrant Grant, string GranteeEmail)> _grants = new();
-    private string _selectedUserId;
+    private string? _selectedUserId;
     private bool _isPublic;
     private bool _showCopyFallback;
-    private string _copyLinkUrl;
+    private string? _copyLinkUrl;
 
     public async Task OpenAsync(ElasticObject target, string ownerId)
     {
@@ -120,7 +120,10 @@
         _candidates = (await ShareService.GetShareableUsersAsync(ownerId))
             .Where(u => !alreadyShared.Contains(u.Id))
             .ToList();
-        await _modal.Show();
+        if (_modal is not null)
+        {
+            await _modal.Show();
+        }
     }
 
     private async Task OnPublicChanged()
@@ -140,7 +143,7 @@
             folder.IsPublic = isPublic;
             await Folders.UpsertFolderAsync(_ownerId, folder);
         }
-        ToastService.Success(null, isPublic ? "Now public." : "No longer public.");
+        await ToastService.Success(null, isPublic ? "Now public." : "No longer public.");
         await OnVisibilityChanged.InvokeAsync();
     }
 
@@ -154,11 +157,11 @@
         var count = await ShareService.GrantAsync(_ownerId, owner?.Email ?? string.Empty, Target, _selectedUserId);
         if (count > 0)
         {
-            ToastService.Success(null, "Shared.");
+            await ToastService.Success(null, "Shared.");
         }
         else
         {
-            ToastService.Warning(null, "That user already has access.");
+            await ToastService.Warning(null, "That user already has access.");
         }
         var grantedUserId = _selectedUserId;
         _selectedUserId = null;
@@ -176,7 +179,7 @@
             return;
         }
         await ShareService.RevokeAsync(Target, grant.GranteeUserId);
-        ToastService.Success(null, "Access revoked.");
+        await ToastService.Success(null, "Access revoked.");
         _grants = await ShareService.GetGrantsAsync(Target.Id);
         if (!_candidates.Any(u => u.Id == grant.GranteeUserId))
         {
@@ -199,7 +202,7 @@
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
             _showCopyFallback = false;
-            ToastService.Success(null, $"Link to {DisplayName} copied to clipboard.");
+            await ToastService.Success(null, $"Link to {DisplayName} copied to clipboard.");
         }
         catch (Exception)
         {
@@ -231,6 +234,6 @@
         }
         var owner = await UserManager.FindByIdAsync(_ownerId);
         await ShareService.SyncFolderChildrenAsync(_ownerId, owner?.Email ?? string.Empty, folder);
-        ToastService.Success(null, $"Applied to all files and subfolders in {folder.Name}.");
+        await ToastService.Success(null, $"Applied to all files and subfolders in {folder.Name}.");
     }
 }

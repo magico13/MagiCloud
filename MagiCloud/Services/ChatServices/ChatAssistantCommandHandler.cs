@@ -143,14 +143,14 @@ public class ChatAssistantCommandHandler(
         }
     };
 
-    public async Task<ResponseResult> HandleFunctionCallAsync(Chat chat, string userId, FunctionCallResponseItem functionCallItem)
+    public async Task<ResponseResult?> HandleFunctionCallAsync(Chat chat, string userId, FunctionCallResponseItem functionCallItem)
     {
         var functionName = functionCallItem.FunctionName;
         var arguments = functionCallItem.FunctionArguments?.ToString() ?? "{}";
         var callId = functionCallItem.CallId;
 
         // switch on the function name, pass the arguments as-is
-        (object Response, byte[] Image) result = functionName switch
+        (object? Response, byte[]? Image) result = functionName switch
         {
             "get_time" => (new Dictionary<string, object> { ["time"] = DateTimeOffset.Now }, null),
             "get_text" => (await HandleTextCommand(userId, arguments), null),
@@ -178,18 +178,18 @@ public class ChatAssistantCommandHandler(
         return completion;
     }
 
-    private async Task<(Dictionary<string, object>, byte[])> HandleImageCommand(string userId, string arguments)
+    private async Task<(Dictionary<string, object>?, byte[]?)> HandleImageCommand(string userId, string arguments)
     {
         if (string.IsNullOrWhiteSpace(arguments) || string.IsNullOrWhiteSpace(userId))
         {
-            return (null, null);
+            return (new Dictionary<string, object> { ["message"] = "Invalid arguments." }, null);
         }
 
         var extractedArgs = ExtractArguments(arguments);
         var docId = extractedArgs?.GetValueOrDefault("doc_id");
         if (string.IsNullOrWhiteSpace(docId))
         {
-            return (null, null);
+            return (new Dictionary<string, object> { ["message"] = "Invalid arguments." }, null);
         }
 
         var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, false);
@@ -201,7 +201,15 @@ public class ChatAssistantCommandHandler(
                 ["message"] = "Document not found or user does not have permission."
             }, null);
         }
-        if (!doc.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ?? true)
+        if (doc is null)
+        {
+            return (new()
+            {
+                ["doc_id"] = docId,
+                ["message"] = "Document not found."
+            }, null);
+        }
+        if (!doc.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
         {
             return (new()
             {
@@ -236,16 +244,15 @@ public class ChatAssistantCommandHandler(
         }, image);
     }
 
-    private async Task<Dictionary<string, object>> HandleSearchCommand(string userId, string arguments)
+    private async Task<Dictionary<string, object>?> HandleSearchCommand(string userId, string arguments)
     {
         if (string.IsNullOrWhiteSpace(arguments) || string.IsNullOrWhiteSpace(userId))
         {
-            // Not enough info to search with
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
 
         // try to extract the search terms from the arguments
-        string searchTerms = null;
+        string? searchTerms = null;
         try
         {
             var args = JsonSerializer.Deserialize<Dictionary<string, string>>(arguments);
@@ -269,7 +276,7 @@ public class ChatAssistantCommandHandler(
         {
             ["search_terms"] = searchTerms,
             ["result_count"] = 0,
-            ["results"] = null
+            ["results"] = null!
         };
 
         var searchResults = await storageManager.Files.SearchAsync(userId, searchTerms);
@@ -290,18 +297,18 @@ public class ChatAssistantCommandHandler(
             {
                 ["doc_id"] = doc.Id,
                 ["filename"] = doc.GetFileName(),
-                ["highlight"] = doc.Highlights?.FirstOrDefault()
+                ["highlight"] = doc.Highlights?.FirstOrDefault() ?? string.Empty
             });
         }
 
         return response;
     }
 
-    private async Task<Dictionary<string, object>> HandleSearchWithinCommand(string userId, string arguments)
+    private async Task<Dictionary<string, object>?> HandleSearchWithinCommand(string userId, string arguments)
     {
         if (string.IsNullOrWhiteSpace(arguments) || string.IsNullOrWhiteSpace(userId))
         {
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
 
         var extractedArgs = ExtractArguments(arguments);
@@ -309,7 +316,7 @@ public class ChatAssistantCommandHandler(
         var keywords = extractedArgs?.GetValueOrDefault("keywords");
         if (string.IsNullOrWhiteSpace(docId) || string.IsNullOrWhiteSpace(keywords))
         {
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
 
         var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, true);
@@ -322,9 +329,9 @@ public class ChatAssistantCommandHandler(
             };
         }
 
-        var terms = keywords.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        var terms = keywords.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var excerpts = SearchExcerpts.Find(
-            doc.Text,
+            doc?.Text ?? string.Empty,
             terms,
             maxResults: 5,
             contextChars: 250,
@@ -332,9 +339,9 @@ public class ChatAssistantCommandHandler(
 
         return new()
         {
-            ["doc_id"] = doc.Id,
+            ["doc_id"] = doc?.Id ?? docId,
             ["keywords"] = keywords,
-            ["total_length"] = (doc.Text?.Length ?? 0).ToString(),
+            ["total_length"] = (doc?.Text?.Length ?? 0).ToString(),
             ["matches"] = excerpts.Select(e => (object)new Dictionary<string, object>
             {
                 ["start"] = e.Start.ToString(),
@@ -344,19 +351,18 @@ public class ChatAssistantCommandHandler(
         };
     }
 
-    private async Task<Dictionary<string, string>> HandleTextCommand(string userId, string arguments)
+    private async Task<Dictionary<string, string>?> HandleTextCommand(string userId, string arguments)
     {
         if (string.IsNullOrWhiteSpace(arguments) || string.IsNullOrWhiteSpace(userId))
         {
-            // Not enough info to work off of
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
 
         var extractedArgs = ExtractArguments(arguments);
         var docId = extractedArgs?.GetValueOrDefault("doc_id");
         if (string.IsNullOrWhiteSpace(docId))
         {
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
         var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, true);
 
@@ -377,14 +383,14 @@ public class ChatAssistantCommandHandler(
         }
 
         var charLimit = assistantSettings.Value.TextSegmentLength;
-        var originalLength = doc.Text?.Length ?? 0;
+        var originalLength = doc?.Text?.Length ?? 0;
         var startIndex = segment * charLimit;
         var endIndex = startIndex + charLimit;
         if (startIndex >= originalLength)
         {
             return new()
             {
-                ["doc_id"] = doc.Id,
+                ["doc_id"] = doc?.Id ?? docId,
                 ["segment"] = segment.ToString(),
                 ["message"] = "Segment out of range."
             };
@@ -393,11 +399,11 @@ public class ChatAssistantCommandHandler(
         {
             endIndex = originalLength;
         }
-        var docText = doc.Text?[startIndex..endIndex] ?? string.Empty;
+        var docText = doc?.Text?[startIndex..endIndex] ?? string.Empty;
 
         return new()
         {
-            ["doc_id"] = doc.Id,
+            ["doc_id"] = doc?.Id ?? docId,
             ["text"] = docText,
             ["segment"] = segment.ToString(),
             ["segment_length"] = docText.Length.ToString(),
@@ -405,23 +411,21 @@ public class ChatAssistantCommandHandler(
         };
     }
 
-    private async Task<Dictionary<string, string>> HandleMetadataCommand(string userId, string arguments
-)
+    private async Task<Dictionary<string, string>?> HandleMetadataCommand(string userId, string arguments)
     {
         if (string.IsNullOrWhiteSpace(arguments) || string.IsNullOrWhiteSpace(userId))
         {
-            // Not enough info to work off of
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
 
         var docId = TryToGetDocIdFromArg(arguments);
         if (string.IsNullOrWhiteSpace(docId))
         {
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
         var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, false);
 
-        if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
+        if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly) || doc is null)
         {
             return new()
             {
@@ -434,6 +438,14 @@ public class ChatAssistantCommandHandler(
         var serialized = JsonSerializer.Serialize(doc);
         var deserialized = JsonSerializer.Deserialize<ElasticFileInfo>(serialized);
 
+        if (deserialized is null)
+        {
+            return new()
+            {
+                ["doc_id"] = docId,
+                ["message"] = "Document metadata could not be read."
+            };
+        }
         deserialized.Hash = null;
         deserialized.Name = deserialized.GetFileName();
 
@@ -445,18 +457,17 @@ public class ChatAssistantCommandHandler(
         };
     }
 
-    private async Task<Dictionary<string, string>> HandleProcessCommand(string userId, string arguments)
+    private async Task<Dictionary<string, string>?> HandleProcessCommand(string userId, string arguments)
     {
         if (string.IsNullOrWhiteSpace(arguments) || string.IsNullOrWhiteSpace(userId))
         {
-            // Not enough info to work off of
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
 
         var docId = TryToGetDocIdFromArg(arguments);
         if (docId is null)
         {
-            return null;
+            return new() { ["message"] = "Invalid arguments." };
         }
         var (access, doc) = await storageManager.Files.GetDocumentAsync(userId, docId, false);
 
@@ -477,7 +488,7 @@ public class ChatAssistantCommandHandler(
         };
     }
 
-    private string TryToGetDocIdFromArg(string arg)
+    private string? TryToGetDocIdFromArg(string arg)
     {
         var args = ExtractArguments(arg);
 
@@ -490,7 +501,7 @@ public class ChatAssistantCommandHandler(
         return null;
     }
 
-    private Dictionary<string, string> ExtractArguments(string arg)
+    private Dictionary<string, string>? ExtractArguments(string arg)
     {
         if (string.IsNullOrWhiteSpace(arg))
         {

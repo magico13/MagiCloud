@@ -43,7 +43,7 @@ else
     }
     <Card Class="chat-card">
         <CardBody>
-            @foreach(var item in Chat.ConversationHistory.Skip(1)) @* Skip system message *@
+            @foreach(var item in (Chat?.ConversationHistory ?? []).Skip(1)) @* Skip system message *@
             {
                 @if (item is MessageResponseItem messageItem)
                 {
@@ -108,7 +108,7 @@ else
             </Addons>
             @if(LastResponse is not null)
             {
-                <Text>@($"Tokens: {GetTokenCount(LastResponse).ToString("N0")} / {Chat.ContextWindow.ToString("N0")}")</Text>
+                <Text>@($"Tokens: {GetTokenCount(LastResponse).ToString("N0")} / {(Chat?.ContextWindow ?? 0).ToString("N0")}")</Text>
             }
         </CardBody>
     </Card>
@@ -116,19 +116,19 @@ else
 
 
 @code {
-    [CascadingParameter] 
-    private Task<AuthenticationState> AuthenticationStateTask { get; set; }
-    private string UserId { get; set; }
-    private Chat Chat { get; set; }
-    private string ForbiddenMessage { get; set; }
-    private ResponseResult LastResponse { get; set; }
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string UserId { get; set; } = string.Empty;
+    private Chat? Chat { get; set; }
+    private string ForbiddenMessage { get; set; } = string.Empty;
+    private ResponseResult? LastResponse { get; set; }
     private bool IsThinking { get; set; }
 
     private MarkdownPipeline MarkdownPipeline { get; set; } = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
 
-    [Parameter] 
-    public string Id { get; set; }
-    protected string UserMessage { get; set; }
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+    protected string? UserMessage { get; set; }
 
     protected async override Task OnAfterRenderAsync(bool firstRender)
     {
@@ -142,8 +142,8 @@ else
             User = UserId
         };
 
-        MagiCommon.Models.ElasticFileInfo fileContext = null;
-        string additionalContext = null;
+        MagiCommon.Models.ElasticFileInfo? fileContext = null;
+        string? additionalContext = null;
 
         if (!string.IsNullOrWhiteSpace(Id))
         {
@@ -191,21 +191,23 @@ else
 
         Chat = ChatCompletionService.CreateNewGeneralChat(
             initialRequest,
-            authState.User.Identity.Name,
+            authState.User.Identity?.Name ?? string.Empty,
             UserId,
-            additionalContext,
+            additionalContext ?? string.Empty,
             fileContext);
         try
         {
+            var chat = Chat;
+            if (chat is null) return;
             // Ask the server for the model's context window so history
             // trimming uses the real limit instead of a guess.
-            if (await ChatCompletionService.GetContextWindowAsync(Chat.Model) is int window)
+            if (await ChatCompletionService.GetContextWindowAsync(chat.Model ?? string.Empty) is int window)
             {
-                Chat.ContextWindow = window;
+                chat.ContextWindow = window;
             }
             IsThinking = true;
             this.StateHasChanged();
-            LastResponse = await HandleFunctionCallsAsync(await Chat.StartChatAsync());
+            LastResponse = await HandleFunctionCallsAsync(await chat.StartChatAsync());
         }
         catch (Exception ex)
         {
@@ -222,7 +224,7 @@ else
 
     private async Task SendUserMessageAsync()
     {
-        if (IsThinking || string.IsNullOrWhiteSpace(UserMessage)) return;
+        if (IsThinking || Chat is null || string.IsNullOrWhiteSpace(UserMessage)) return;
 
         var msgCopy = UserMessage;
         UserMessage = null;
@@ -247,17 +249,19 @@ else
 
     // Runs function calls (including ones the model makes in its greeting)
     // until the model returns a plain response.
-    private async Task<ResponseResult> HandleFunctionCallsAsync(ResponseResult response)
+    private async Task<ResponseResult?> HandleFunctionCallsAsync(ResponseResult? response)
     {
-        while (response is not null)
+        ResponseResult? current = response;
+        while (current is not null)
         {
+            response = current;
             LastResponse = response;
 
             this.StateHasChanged();
             await Task.Delay(1); // Add a delay to hopefully update the text
 
             // Check if there are any function calls to handle
-            var functionCallItem = LastResponse.OutputItems
+            var functionCallItem = current.OutputItems
                 .OfType<FunctionCallResponseItem>()
                 .FirstOrDefault();
 
@@ -268,9 +272,10 @@ else
 
             // Handle the function call directly, then wait on the model's
             // follow-up response with the thinking indicator still showing.
+            if (Chat is null) break;
             IsThinking = true;
             this.StateHasChanged();
-            response = await ChatAssistantCommandHandler.HandleFunctionCallAsync(
+            current = await ChatAssistantCommandHandler.HandleFunctionCallAsync(
                 Chat,
                 UserId,
                 functionCallItem

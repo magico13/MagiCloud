@@ -14,7 +14,7 @@ public static class SearchExcerpts
     public sealed record Excerpt(int Start, int Segment, string Text);
 
     public static List<Excerpt> Find(
-        string text,
+        string? text,
         IEnumerable<string> terms,
         int maxResults = 5,
         int contextChars = 250,
