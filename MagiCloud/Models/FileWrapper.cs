@@ -37,4 +37,11 @@ public class FileWrapper
         get => BackingObject?.IsPublic ?? _isPublic;
         set => _isPublic = value;
     }
+
+    /// <summary>
+    /// True when at least one user-level share grant exists, resolved when
+    /// the row is loaded. Public files never need a separate flag: public is
+    /// shown instead, and grants on public items are managed in the share modal.
+    /// </summary>
+    public bool HasShares { get; set; }
 }

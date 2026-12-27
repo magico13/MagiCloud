@@ -93,7 +93,7 @@
 </Modal>
 
 @code {
-    /// <summary>Fired after the public flag is persisted, so the host can refresh its listing.</summary>
+    /// <summary>Fired after the public flag or share grants change, so the host can refresh its listing.</summary>
     [Parameter]
     public EventCallback OnVisibilityChanged { get; set; }
 
@@ -169,6 +169,7 @@
         if (count > 0)
         {
             _candidates.RemoveAll(u => u.Id == grantedUserId);
+            await OnVisibilityChanged.InvokeAsync();
         }
     }
 
@@ -181,6 +182,7 @@
         await ShareService.RevokeAsync(Target, grant.GranteeUserId);
         await ToastService.Success(null, "Access revoked.");
         _grants = await ShareService.GetGrantsAsync(Target.Id);
+        await OnVisibilityChanged.InvokeAsync();
         if (!_candidates.Any(u => u.Id == grant.GranteeUserId))
         {
             var all = await ShareService.GetShareableUsersAsync(_ownerId);

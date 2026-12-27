@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -132,13 +133,13 @@ public class StorageFileRepository(
                 ParentId = reader.GetString(ordinals["ParentId"]),
                 Name = reader.GetString(ordinals["Name"]),
                 UserId = reader.GetString(ordinals["UserId"]),
-                LastUpdated = DateTimeOffset.Parse(reader.GetString(ordinals["LastUpdated"])),
+                LastUpdated = ParseStoredTimestamp(reader.GetString(ordinals["LastUpdated"])),
                 IsPublic = reader.GetBoolean(ordinals["IsPublic"]),
                 IsDeleted = reader.GetBoolean(ordinals["IsDeleted"]),
                 MimeType = reader.GetString(ordinals["MimeType"]),
                 Extension = reader.GetString(ordinals["Extension"]),
                 Size = reader.GetInt64(ordinals["Size"]),
-                LastModified = DateTimeOffset.Parse(reader.GetString(ordinals["LastModified"])),
+                LastModified = ParseStoredTimestamp(reader.GetString(ordinals["LastModified"])),
                 Hash = reader.IsDBNull(ordinals["Hash"]) ? null : reader.GetString(ordinals["Hash"]),
                 Text = null,
             };
@@ -300,5 +301,19 @@ public class StorageFileRepository(
         // ParentId is deliberately not copied: the caller sets the desired
         // parent (e.g. when moving a file), and copying the old value here
         // would silently undo the move.
+    }
+
+    /// <summary>
+    /// Parses timestamps stored in the Files table. EF writes them as naive
+    /// UTC (see the LastUpdated/LastModified conversions in StorageDbContext),
+    /// but older rows may carry an explicit offset, so naive values are
+    /// treated as UTC rather than local time.
+    /// </summary>
+    private static DateTimeOffset ParseStoredTimestamp(string value)
+    {
+        return DateTimeOffset.Parse(
+            value,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
     }
 }

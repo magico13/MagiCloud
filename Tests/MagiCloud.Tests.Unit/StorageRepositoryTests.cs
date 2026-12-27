@@ -72,6 +72,28 @@ public class StorageRepositoryTests : IDisposable
     };
 
     [Fact]
+    public async Task GetGrantItemIdsAsync_returns_only_items_with_grants()
+    {
+        var files = CreateFileRepo();
+        var shares = CreateShareRepo();
+        var grantedId = await files.IndexDocumentAsync("user-1", MakeFile("shared", "user-1"));
+        var plainId = await files.IndexDocumentAsync("user-1", MakeFile("private", "user-1"));
+        await shares.GrantAsync(grantedId, "file", "user-1", "user-2", "user-1@example.com");
+
+        var result = await shares.GetGrantItemIdsAsync([grantedId, plainId, "nonexistent"]);
+
+        result.Should().BeEquivalentTo(new[] { grantedId });
+    }
+
+    [Fact]
+    public async Task GetGrantItemIdsAsync_with_empty_input_returns_empty()
+    {
+        var shares = CreateShareRepo();
+        var result = await shares.GetGrantItemIdsAsync([]);
+        result.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task IndexDocumentAsync_assigns_id_and_round_trips()
     {
         var repo = CreateFileRepo();
@@ -165,6 +187,29 @@ public class StorageRepositoryTests : IDisposable
 
         var results = await repo.SearchAsync("user-1", "zebra");
         results.Select(r => r.Id).Should().ContainSingle().Which.Should().Be(mineId);
+    }
+
+    [Fact]
+    public async Task Search_parses_naive_utc_timestamps_as_utc()
+    {
+        var repo = CreateFileRepo();
+        var file = MakeFile("stamped", "user-1");
+        file.Text = "zebra stamped text";
+        var id = await repo.IndexDocumentAsync("user-1", file);
+        await repo.UpdateFileAttributesAsync(new ElasticFileInfo { Id = id, Text = "zebra stamped text" });
+
+        // EF stores LastUpdated as naive UTC; simulate a row written that way
+        // (no offset suffix) and confirm the raw search reader treats it as
+        // UTC instead of local time.
+        var utc = DateTimeOffset.UtcNow;
+        await using var db = new StorageDbContext(_options);
+        var row = await db.Files.FirstAsync(f => f.Id == id);
+        row.LastUpdated = utc.UtcDateTime;
+        await db.SaveChangesAsync();
+
+        var results = await repo.SearchAsync("user-1", "zebra");
+        var result = results.Should().ContainSingle().Subject;
+        result.LastUpdated.ToUniversalTime().Should().Be(utc.ToUniversalTime());
     }
 
     [Fact]

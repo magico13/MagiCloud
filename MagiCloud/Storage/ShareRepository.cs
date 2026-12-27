@@ -16,6 +16,22 @@ public class ShareRepository(IDbContextFactory<StorageDbContext> dbFactory) : IS
             .ToListAsync();
     }
 
+    public async Task<HashSet<string>> GetGrantItemIdsAsync(IEnumerable<string> itemIds)
+    {
+        var ids = itemIds as HashSet<string> ?? new HashSet<string>(itemIds);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var result = await db.Shares.AsNoTracking()
+            .Where(g => ids.Contains(g.ItemId))
+            .Select(g => g.ItemId)
+            .Distinct()
+            .ToListAsync();
+        return [.. result];
+    }
+
     public async Task<bool> HasGrantAsync(string itemId, string granteeUserId)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
