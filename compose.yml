@@ -1,0 +1,99 @@
+# MagiCloud stack: the Blazor app, the Goggles text-extraction service, and a
+# Whisper sidecar for audio transcription. Startup is ordered by health checks:
+# whisper -> goggles -> magicloud.
+#
+# All secrets and host-specific values come from .env (see .env.example), which
+# Compose loads automatically. Nothing in this file should need editing per host.
+
+name: magicloud
+
+services:
+  whisper:
+    image: onerahmet/openai-whisper-asr-webservice:latest
+    restart: unless-stopped
+    ports:
+      - "${WHISPER_PORT:-8004}:9000"
+    environment:
+      - ASR_ENGINE=faster_whisper
+      - ASR_MODEL=${WHISPER_ASR_MODEL:-small.en}
+      - ASR_DEVICE=cpu
+      - ASR_QUANTIZATION=int8
+    volumes:
+      - ${WHISPER_CACHE_DIR:-./whisper-cache}:/root/.cache
+    deploy:
+      resources:
+        limits:
+          memory: ${WHISPER_MEMORY_LIMIT:-1536m}
+    healthcheck:
+      test: [ "CMD", "python3", "-c", "import urllib.request,sys; d=urllib.request.urlopen(\"http://localhost:9000/health\", timeout=5).read().lower(); sys.exit(0 if b\"ok\" in d else 1)" ]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+
+  goggles:
+    depends_on:
+      whisper:
+        condition: service_healthy
+    image: magico13/goggles
+    restart: unless-stopped
+    ports:
+      - "${GOGGLES_PORT:-8003}:8080"
+    environment:
+      - GogglesConfiguration:EnableOCR=true
+      - GogglesConfiguration:EnableAudioTranscription=true
+      - GogglesConfiguration:WhisperTranscriptionConfiguration:Url=${GOGGLES_WHISPER_URL:-http://whisper:9000}
+      - GogglesConfiguration:WhisperTranscriptionConfiguration:MaxDuration=${GOGGLES_WHISPER_MAX_DURATION:-00:30:00}
+      - GogglesConfiguration:LlmOcrConfiguration:ApiBaseUrl=${GOGGLES_LLM_API_BASE_URL:-}
+      - GogglesConfiguration:LlmOcrConfiguration:Model=${GOGGLES_LLM_MODEL:-}
+      # No ApiKey is passed on purpose: an empty Authorization header can be
+      # rejected by some OpenAI-compatible servers, and the verified-working
+      # config leaves it unset. If your endpoint requires auth, add:
+      #   - GogglesConfiguration:LlmOcrConfiguration:ApiKey=${GOGGLES_LLM_API_KEY}
+      # Double-underscore form kept as-is: this is the exact key the running
+      # stack already uses, and Goggles' config binding is not verified here.
+      - GogglesConfiguration__LlmOcrConfiguration__PreferredEngines__0=${GOGGLES_PREFERRED_OCR_ENGINES:-llm}
+      - GogglesConfiguration:AzureOCRConfiguration:VisionEndpoint=${GOGGLES_AZURE_OCR_VISION_ENDPOINT:-}
+      - GogglesConfiguration:AzureOCRConfiguration:SubscriptionKey=${GOGGLES_AZURE_OCR_SUBSCRIPTION_KEY:-}
+    deploy:
+      resources:
+        limits:
+          memory: ${GOGGLES_MEMORY_LIMIT:-1024m}
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -s http://localhost:8080/api/status | grep -q '{\"status\":\"Ok\"'" ]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+  magicloud:
+    depends_on:
+      goggles:
+        condition: service_healthy
+    image: magico13/magicloud
+    restart: unless-stopped
+    ports:
+      - "${MAGICLOUD_PORT:-8001}:8001"
+    volumes:
+      - ${MAGICLOUD_DATA_DIR:?MAGICLOUD_DATA_DIR must be set in .env}:/app/data
+      - ${MAGICLOUD_IDENTITY_DIR:?MAGICLOUD_IDENTITY_DIR must be set in .env}:/app/identity
+    environment:
+      - ConnectionStrings:DefaultConnection=Data Source=/app/identity/identity.db
+      - GeneralSettings:SendGridKey=${SENDGRID_API_KEY:-}
+      - GeneralSettings:SendGridFromAddress=${SENDGRID_FROM_ADDRESS:-}
+      - GeneralSettings:SendGridFromName=${SENDGRID_FROM_NAME:-}
+      - GeneralSettings:BlazoriseProductToken=${BLAZORISE_PRODUCT_TOKEN:-}
+      - AssistantSettings:ApiBaseUrl=${ASSISTANT_API_BASE_URL:-https://api.openai.com/v1/}
+      - AssistantSettings:Model=${ASSISTANT_MODEL:-gpt-5-nano}
+      - AssistantSettings:OpenAIKey=${ASSISTANT_OPENAI_KEY:-}
+      - AssistantSettings:ReasoningEffort=${ASSISTANT_REASONING_EFFORT:-medium}
+      - AssistantSettings:IncludeReasoningSummaries=${ASSISTANT_INCLUDE_REASONING_SUMMARIES:-true}
+      - ExtractionSettings:GogglesAPIEndpoints:0=http://goggles:8080
+    deploy:
+      resources:
+        limits:
+          memory: ${MAGICLOUD_MEMORY_LIMIT:-1024m}
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -s http://localhost:8001/api/ | grep -q '{\"MagiCloud\":\"operational\",\"Storage\":\"operational\"}'" ]
+      interval: 10s
+      timeout: 10s
+      retries: 5

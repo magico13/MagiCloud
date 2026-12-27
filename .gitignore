@@ -357,6 +357,6 @@ appsettings.Development.json
 .vscode/
 identity.db*
 
-# local docker compose (contains secrets)
-compose.yml
+# local secrets for docker compose; compose.yml itself holds no secrets and is tracked
 .env
+!.env.example
