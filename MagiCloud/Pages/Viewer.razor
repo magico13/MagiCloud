@@ -8,6 +8,7 @@
 @using System.IO;
 
 @inject IDataManager DataManager
+@inject StorageManager StorageManager
 @inject IStorageFileRepository Storage
 @inject ILogger<Viewer> Logger
 
@@ -16,6 +17,10 @@
     <div class="viewer-container">
         <div class="viewer-header">
             <h1 class="text-center">@FileInfo.GetFileName()</h1>
+            @if (!string.IsNullOrEmpty(FilePath))
+            {
+                <p class="text-center text-muted">@FilePath</p>
+            }
         </div>
         <div class="viewer-content">
             @if (this.FileInfo.MimeType?.StartsWith("image/") == true)
@@ -91,6 +96,7 @@ else
     public string Id { get; set; } = string.Empty;
     protected ElasticFileInfo FileInfo { get; set; } = default!;
     protected FileAccessResult? FileAccess { get; set; }
+    protected string? FilePath { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -107,6 +113,24 @@ else
         }
     }
 
+    private async Task<string> BuildFilePathAsync(ElasticFileInfo file)
+    {
+        var segments = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cursor = file.ParentId;
+        while (!string.IsNullOrWhiteSpace(cursor) && seen.Add(cursor))
+        {
+            var folder = await StorageManager.Folders.GetFolderByIdAsync(cursor);
+            if (folder is null || string.IsNullOrWhiteSpace(folder.Name))
+            {
+                break;
+            }
+            segments.Insert(0, folder.Name);
+            cursor = folder.ParentId;
+        }
+        return segments.Count == 0 ? "/" : "/" + string.Join("/", segments);
+    }
+
     protected async Task PopulateFileInfo(string id)
     {
         var (accessResult, info) = await Storage.GetDocumentAsync(UserId, id, true);
@@ -115,6 +139,11 @@ else
         {
             FileInfo = info;
             FileAccess = accessResult;
+            // Full path only for the owner; shared/public views stay anonymous.
+            if (accessResult == FileAccessResult.FullAccess)
+            {
+                FilePath = await BuildFilePathAsync(info);
+            }
         }
         else
         {

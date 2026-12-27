@@ -222,6 +222,9 @@ else
                                 </DropdownItem>
                                 @if (context.Item.BackingObject is ElasticFileInfo)
                                 {
+                                    <DropdownItem Clicked="@(() => ChatAboutItem(context.Item))">
+                                        <Icon Name="IconName.Comments" /> Chat about
+                                    </DropdownItem>
                                     <DropdownItem Clicked="@(() => ReprocessItem(context.Item))">
                                         <Icon Name="IconName.SyncAlt" /> Re-process
                                     </DropdownItem>
@@ -592,6 +595,14 @@ else
         {
             await ToastService.Warning(null, $"{failed.Count} item{(failed.Count == 1 ? "" : "s")} could not be moved here. They are still selected for moving.");
             StateHasChanged();
+        }
+    }
+
+    private void ChatAboutItem(FileWrapper wrapper)
+    {
+        if (wrapper.BackingObject is ElasticFileInfo file)
+        {
+            NavigationManager.NavigateTo($"/chat/{file.Id}");
         }
     }
 

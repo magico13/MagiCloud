@@ -141,6 +141,22 @@ public class ChatAssistantCommandHandler(
                 Required = ["doc_id", "keywords"]
             }
         },
+        ["list_folder"] = new()
+        {
+            Name = "list_folder",
+            Description = "Lists the files and folders directly inside a folder (not recursive). Omit folder_id to list the root folder. Returns each entry's id, name, and type (\"folder\" or \"file\"). Use the returned folder ids to walk deeper.",
+            Parameters = new()
+            {
+                Properties = new()
+                {
+                    ["folder_id"] = new()
+                    {
+                        Description = "The ID of the folder to list. Omit for the root folder.",
+                        Type = "string"
+                    }
+                }
+            }
+        },
         ["view_image"] = new()
         {
             Name = "view_image",
@@ -177,6 +193,7 @@ public class ChatAssistantCommandHandler(
             "search" => (await HandleSearchCommand(userId, arguments), null),
             "search_within" => (await HandleSearchWithinCommand(userId, arguments), null),
             "view_image" => await HandleImageCommand(userId, arguments),
+            "list_folder" => (await HandleListFolderCommand(userId, arguments), null),
             _ => (new Dictionary<string, object> { ["message"] = "Unknown command" }, null)
         };
         var (response, image) = result;
@@ -614,6 +631,46 @@ public class ChatAssistantCommandHandler(
             result["waiting_truncated"] = "true";
         }
         return result;
+    }
+
+    private async Task<Dictionary<string, object>> HandleListFolderCommand(string userId, string arguments)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return new() { ["message"] = "Invalid arguments." };
+        }
+
+        string? folderId = null;
+        var args = ExtractArguments(arguments ?? "{}");
+        if (args?.TryGetValue("folder_id", out var folderArg) == true && folderArg is string value)
+        {
+            folderId = value;
+        }
+
+        if (!string.IsNullOrWhiteSpace(folderId))
+        {
+            var (access, _) = await storageManager.Folders.GetFolderAsync(userId, folderId);
+            if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly))
+            {
+                return new()
+                {
+                    ["folder_id"] = folderId,
+                    ["message"] = "Folder not found or user does not have permission."
+                };
+            }
+        }
+
+        var (folders, files) = await storageManager.GetFolderContentsAsync(userId, folderId, onlyOwned: true);
+        var entries = folders
+            .Select(f => new Dictionary<string, object> { ["id"] = f.Id, ["name"] = f.Name, ["type"] = "folder" })
+            .Concat(files.Select(f => new Dictionary<string, object> { ["id"] = f.Id, ["name"] = f.GetFileName() ?? f.Name, ["type"] = "file" }))
+            .ToList();
+
+        return new()
+        {
+            ["folder_id"] = folderId ?? string.Empty,
+            ["entries"] = entries
+        };
     }
 
     private string? TryToGetDocIdFromArg(string arg)

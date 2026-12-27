@@ -259,4 +259,24 @@ public class LensTests
         // Assert
         actualResult.Text.Should().HaveLength(100);
     }
+
+    [Fact]
+    public async Task ExtractTextAsync_WithDefaultUnlimitedMaxLength_ReturnsFullText()
+    {
+        // Arrange: default MaxTextLength is 0 (unlimited), so large documents
+        // are indexed in full instead of being truncated.
+        var stream = new MemoryStream();
+        var filename = "test.txt";
+        var expectedContentType = "text/plain";
+        var expectedText = new string('a', 2000);
+        var result = new ExtractionResult(expectedText, expectedContentType, null);
+        _textExtractor.IsValidForContentType(expectedContentType).Returns(true);
+        _textExtractor.ExtractTextAsync(stream, filename, expectedContentType).Returns(result);
+
+        // Act
+        var actualResult = await _lens.ExtractTextAsync(stream, filename, expectedContentType);
+
+        // Assert
+        actualResult.Text.Should().Be(expectedText);
+    }
 }

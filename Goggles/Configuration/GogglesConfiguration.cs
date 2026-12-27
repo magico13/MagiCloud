@@ -2,7 +2,8 @@
 
 public class GogglesConfiguration
 {
-    public int MaxTextLength { get; set; } = 1000000;
+    // 0 or negative means unlimited: index the full extracted text.
+    public int MaxTextLength { get; set; } = 0;
     public bool EnableOCR { get; set; } = false;
     public bool EnableAudioTranscription { get; set; } = false;
 

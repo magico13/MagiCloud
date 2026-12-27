@@ -14,7 +14,7 @@
                     <div class="d-none d-md-flex align-items-center gap-2 ms-auto">
                         <AuthorizeView><Authorized>
                             <Anchor To="/trash" TextColor=TextColor.Warning Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.TrashAlt" IconStyle="IconStyle.Regular"/></Anchor>
-                            <Anchor To="/chat" TextColor=TextColor.White Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.Comments" IconStyle="IconStyle.Regular"/></Anchor>
+                            <Anchor To="@ChatHref" TextColor=TextColor.White Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.Comments" IconStyle="IconStyle.Regular"/></Anchor>
                             <Anchor To="/admin" TextColor=TextColor.White Style="text-decoration:none"><Icon Name="Blazorise.Icons.FontAwesome.FontAwesomeIcons.UserCog" IconStyle="IconStyle.Solid"/></Anchor>
                         </Authorized></AuthorizeView>
                         <ThemeToggle />
@@ -31,7 +31,7 @@
                     <AuthorizeView>
                         <Authorized>
                             <a class="mobile-menu-item" href="/trash" @onclick="CloseMenu">Trash</a>
-                            <a class="mobile-menu-item" href="/chat" @onclick="CloseMenu">Chat</a>
+                            <a class="mobile-menu-item" href="@ChatHref" @onclick="CloseMenu">Chat</a>
                             <a class="mobile-menu-item" href="/admin" @onclick="CloseMenu">Admin</a>
                             <div class="mobile-menu-item mobile-menu-theme">
                                 <ThemeToggle />
@@ -64,15 +64,31 @@
 @code {
     private bool MenuOpen { get; set; }
     private bool RegistrationEnabled { get; set; } = true;
+    private string ChatHref { get; set; } = "/chat";
 
     protected override async Task OnInitializedAsync()
     {
         ThemeService.Changed += OnThemeChanged;
         NavigationManager.LocationChanged += OnLocationChanged;
+        UpdateChatHref(NavigationManager.Uri);
         RegistrationEnabled = await AppSettings.IsRegistrationEnabledAsync();
     }
 
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => MenuOpen = false;
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        MenuOpen = false;
+        UpdateChatHref(e.Location);
+        StateHasChanged();
+    }
+
+    // On a file viewer page, the chat button opens the file-aware chat for that file.
+    private void UpdateChatHref(string uri)
+    {
+        var path = new Uri(uri).AbsolutePath;
+        ChatHref = path.StartsWith("/view/", StringComparison.OrdinalIgnoreCase)
+            ? $"/chat/{path["/view/".Length..]}"
+            : "/chat";
+    }
 
     private void CloseMenu() => MenuOpen = false;
 
