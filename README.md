@@ -44,6 +44,37 @@ Goggles instance for text extraction.
 Production runs via Docker Compose (`magicloud` + `goggles` + `whisper`
 services), built and pushed by GitHub Actions on pushes to `main`.
 
+`compose.yml` holds no secrets. Host paths, ports, and credentials are read
+from a `.env` file next to it:
+
+```sh
+cp .env.example .env    # then fill in real values
+docker compose up -d
+```
+
+`.env` is gitignored, and `.dockerignore` keeps it out of the built image.
+Every variable has a default in `compose.yml` except `MAGICLOUD_DATA_DIR` and
+`MAGICLOUD_IDENTITY_DIR`, which are required — Compose refuses to start without
+them, so database files never land in an unintended location.
+
+What lives where on the host:
+
+| Variable | Mounted at | Contents |
+|---|---|---|
+| `MAGICLOUD_DATA_DIR` | `/app/data` | uploads and `storage.db` |
+| `MAGICLOUD_IDENTITY_DIR` | `/app/identity` | `identity.db` and Data Protection keys |
+| `WHISPER_CACHE_DIR` | `/root/.cache` in whisper | downloaded ASR models |
+
+Identity is kept out of the data directory so the two databases can be backed
+up independently.
+
+Services start in dependency order — `whisper` → `goggles` → `magicloud` — with
+each one gated on the previous service's health check. `magicloud` reports
+healthy once `/api/` shows both `MagiCloud` and `Storage` operational.
+
+`appsettings.Production.json` pins Kestrel to `0.0.0.0:8001`, so
+`ASPNETCORE_URLS` is ignored when running under that environment.
+
 ## Tests
 
 ```sh
