@@ -73,7 +73,9 @@ public static class FileCipher
         var blockIndex = 0;
         while (true)
         {
-            var read = await plaintext.ReadAsync(buffer.AsMemory(0, PlainBlockSize), cancellationToken);
+            // Only a full read means EOF here; a stream may legitimately hand
+            // back a partial read and still have more to come.
+            var read = await ReadFillAsync(plaintext, buffer, cancellationToken);
             if (read == 0)
             {
                 break;
@@ -85,11 +87,23 @@ public static class FileCipher
             }
             await ciphertext.WriteAsync(outBuffer.AsMemory(0, read + TagSize), cancellationToken);
             blockIndex++;
-            if (read < PlainBlockSize)
+        }
+    }
+
+    /// <summary>Reads until <paramref name="buffer"/> is full or the stream ends, so a short read is never mistaken for EOF.</summary>
+    private static async Task<int> ReadFillAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (total < buffer.Length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), cancellationToken);
+            if (read == 0)
             {
                 break;
             }
+            total += read;
         }
+        return total;
     }
 
     /// <summary>Decrypts <paramref name="ciphertext"/> (verified against the header) into <paramref name="plaintext"/>.</summary>
@@ -112,7 +126,7 @@ public static class FileCipher
         var blockIndex = 0;
         while (true)
         {
-            var read = await ciphertext.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+            var read = await ReadFillAsync(ciphertext, buffer, cancellationToken);
             if (read == 0)
             {
                 break;
@@ -128,10 +142,6 @@ public static class FileCipher
             }
             await plaintext.WriteAsync(outBuffer.AsMemory(0, outBuffer.Length), cancellationToken);
             blockIndex++;
-            if (read < buffer.Length)
-            {
-                break;
-            }
         }
     }
 

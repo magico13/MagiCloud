@@ -235,6 +235,38 @@ public class FileCipherTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1024)]
+    [InlineData(65_536)]
+    [InlineData(200_000)]
+    public async Task Encrypt_handles_short_reads_from_the_source_stream(int length)
+    {
+        // A browser upload stream hands back whatever has arrived so far; a
+        // short read mid-file must not be mistaken for end-of-stream.
+        var plaintext = MakePlaintext(length);
+        var output = new MemoryStream();
+        using (var input = new ShortReadStream(plaintext, 7_777))
+        {
+            await FileCipher.EncryptAsync(input, output, Key, 1);
+        }
+        output.Seek(0, SeekOrigin.Begin);
+        Decrypt(output).Should().Equal(plaintext);
+    }
+
+    [Fact]
+    public async Task Decrypt_handles_short_reads_from_the_ciphertext_stream()
+    {
+        var plaintext = MakePlaintext(200_000);
+        var encrypted = Encrypt(plaintext);
+        var output = new MemoryStream();
+        using (var input = new ShortReadStream(encrypted.ToArray(), 4_099))
+        {
+            await FileCipher.DecryptAsync(input, output, Key);
+        }
+        output.ToArray().Should().Equal(plaintext);
+    }
+
     private static async Task<(EncryptionKeyRing Ring, string DbPath)> MakeRingWithKeysAsync(params (int Version, byte[] Key)[] entries)
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"identity-{Guid.NewGuid():N}.db");
@@ -259,6 +291,59 @@ public class FileCipherTests
             .BuildServiceProvider();
         var ring = new EncryptionKeyRing(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<EncryptionKeyRing>.Instance);
         return (ring, dbPath);
+    }
+
+    /// <summary>Wraps <paramref name="data"/> but never hands back more than <paramref name="maxRead"/> bytes per read.</summary>
+    private sealed class ShortReadStream : Stream
+    {
+        private readonly byte[] _data;
+        private readonly int _maxRead;
+        private int _position;
+
+        public ShortReadStream(byte[] data, int maxRead)
+        {
+            _data = data;
+            _maxRead = Math.Max(1, maxRead);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => _data.Length;
+
+        public override long Position
+        {
+            get => _position;
+            set => Seek(value, SeekOrigin.Begin);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = Math.Min(Math.Min(count, _maxRead), _data.Length - _position);
+            if (read <= 0)
+            {
+                return 0;
+            }
+            Array.Copy(_data, _position, buffer, offset, read);
+            _position += read;
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            _position = (int)(origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => _data.Length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin)),
+            });
+            return _position;
+        }
+
+        public override void Flush() { }
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
     }
 
     private sealed class TestIdentityFactory(DbContextOptions<ApplicationDbContext> options) : IDbContextFactory<ApplicationDbContext>
