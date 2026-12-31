@@ -378,6 +378,42 @@ public class StorageRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Owner_of_a_shared_folder_resolves_to_full_access()
+    {
+        var folders = CreateFolderRepoWithShares();
+        var id = await folders.UpsertFolderAsync("owner-1", MakeFolder("Unity", "owner-1"));
+
+        // The owner opens the shared link too, and resolves to FullAccess rather
+        // than ReadOnly; the shared-folder page must not read that as "no access".
+        var (access, folder) = await folders.GetFolderAsync("owner-1", id ?? string.Empty);
+        access.Should().Be(FileAccessResult.FullAccess);
+        folder.Should().NotBeNull();
+        StorageAccess.CanView("owner-1", folder!, new HashSet<string>(StringComparer.Ordinal))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public void CanView_covers_owner_public_and_granted_but_not_strangers()
+    {
+        var grantedIds = new HashSet<string>(StringComparer.Ordinal) { "granted" };
+
+        StorageAccess.CanView("owner-1", FolderWithId("owned", "owner-1"), grantedIds).Should().BeTrue();
+        StorageAccess.CanView("viewer-1", FolderWithId("public", "owner-1", isPublic: true), grantedIds).Should().BeTrue();
+        StorageAccess.CanView("viewer-1", FolderWithId("granted", "owner-1"), grantedIds).Should().BeTrue();
+        StorageAccess.CanView("viewer-1", FolderWithId("secret", "owner-1"), grantedIds).Should().BeFalse();
+        StorageAccess.CanView("owner-1", FolderWithId("deleted", "owner-1", isDeleted: true), grantedIds).Should().BeFalse();
+    }
+
+    private static ElasticFolder FolderWithId(string id, string userId, bool isPublic = false, bool isDeleted = false)
+    {
+        var folder = MakeFolder(id, userId);
+        folder.Id = id;
+        folder.IsPublic = isPublic;
+        folder.IsDeleted = isDeleted;
+        return folder;
+    }
+
+    [Fact]
     public async Task Grant_is_idempotent_and_lists_granted_ids()
     {
         var shares = CreateShareRepo();

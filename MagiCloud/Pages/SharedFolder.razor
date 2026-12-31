@@ -3,11 +3,12 @@
 @using MagiCloud.Storage
 @using MagiCommon.Extensions
 @using MagiCommon.Models
-@using Microsoft.AspNetCore.Authorization
 @using Microsoft.Extensions.Logging
 
-@attribute [Authorize]
+@* Public folders are intentionally viewable without signing in; the repository
+   access check in PopulateAsync rejects anything that is not public or granted. *@
 
+@inject NavigationManager Navigation
 @inject IStorageFolderRepository Folders
 @inject IShareRepository Shares
 @inject ILogger<SharedFolder> Logger
@@ -110,9 +111,15 @@ else
         {
             var authState = await AuthenticationStateTask;
             var userId = authState.User.GetUserId();
-            if (!string.IsNullOrWhiteSpace(userId))
+            await PopulateAsync(userId);
+
+            // A signed-out visitor can only reach public folders. For anything
+            // else, send them to log in so a granted link still works after
+            // they authenticate.
+            if (Folder is null && authState.User.Identity?.IsAuthenticated != true)
             {
-                await PopulateAsync(userId);
+                var returnTo = Uri.EscapeDataString($"/folder/{Id}?root={RootId}");
+                Navigation.NavigateTo($"/Identity/Account/Login?returnUrl={returnTo}", forceLoad: true);
             }
         }
         Loaded = true;
@@ -121,9 +128,13 @@ else
     private async Task PopulateAsync(string userId)
     {
         var (access, folder) = await Folders.GetFolderAsync(userId, Id);
-        if (access != FileAccessResult.ReadOnly || folder is null || folder.IsDeleted)
+        // The owner resolves to FullAccess here, not ReadOnly, so deny only when
+        // the caller has no access at all.
+        if (access is not (FileAccessResult.FullAccess or FileAccessResult.ReadOnly)
+            || folder is null || folder.IsDeleted)
         {
-            Logger.LogWarning("Shared folder {FolderId} denied for {UserId}: {Access}", Id, userId, access);
+            Logger.LogWarning("Shared folder {FolderId} denied for {UserId}: {Access}", Id,
+                string.IsNullOrWhiteSpace(userId) ? "(anonymous)" : userId, access);
             return;
         }
 
@@ -144,7 +155,7 @@ else
                 return;
             }
             var parent = await Folders.GetFolderByIdAsync(cursor.ParentId);
-            if (parent is null || parent.IsDeleted || (!parent.IsPublic && !grantedIds.Contains(parent.Id)))
+            if (parent is null || !StorageAccess.CanView(userId, parent, grantedIds))
             {
                 Logger.LogWarning("Shared folder {FolderId} has an inaccessible ancestor.", Id);
                 return;
@@ -161,10 +172,10 @@ else
             .ToList();
 
         Subfolders = (await Folders.GetFoldersInFolderAsync(Id))
-            .Where(f => !f.IsDeleted && (f.IsPublic || grantedIds.Contains(f.Id)))
+            .Where(f => StorageAccess.CanView(userId, f, grantedIds))
             .ToList();
         Files = (await Folders.GetFilesInFolderAsync(Id))
-            .Where(f => f.IsPublic || grantedIds.Contains(f.Id))
+            .Where(f => StorageAccess.CanView(userId, f, grantedIds))
             .ToList();
     }
 }

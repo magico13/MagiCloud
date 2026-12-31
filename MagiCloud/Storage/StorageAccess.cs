@@ -1,5 +1,6 @@
 using MagiCommon.Models;
 using System;
+using System.Collections.Generic;
 
 namespace MagiCloud.Storage;
 
@@ -34,4 +35,14 @@ public static class StorageAccess
         }
         return FileAccessResult.NotPermitted;
     }
+
+    /// <summary>
+    /// Whether <paramref name="userId"/> may view an item, treating anything that
+    /// is not denied as viewable: the owner always may, as may anyone the item is
+    /// public to or holds an entry in <paramref name="grantedIds"/> for.
+    /// </summary>
+    public static bool CanView(string userId, ElasticObject toCheck, HashSet<string> grantedIds)
+        => !toCheck.IsDeleted
+            && DetermineAccessForUser(userId, toCheck, grantedIds.Contains(toCheck.Id))
+               is not FileAccessResult.NotPermitted;
 }
