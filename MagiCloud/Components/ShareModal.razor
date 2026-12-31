@@ -363,8 +363,10 @@
         {
             return;
         }
+        // No root query param: the shared folder is its own root, and
+        // SharedFolder falls back to the id when root is absent.
         var path = Target is ElasticFolder
-            ? $"/folder/{Target.Id}?root={Target.Id}"
+            ? $"/folder/{Target.Id}"
             : $"/view/{Target.Id}";
         var url = NavigationManager.ToAbsoluteUri(path).ToString();
         try

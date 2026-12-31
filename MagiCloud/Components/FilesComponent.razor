@@ -518,7 +518,9 @@ else
         {
             return;
         }
-        var path = wrapper.BackingObject is ElasticFolder ? $"/folder/{wrapper.BackingObject.Id}?root={wrapper.BackingObject.Id}" : $"/view/{wrapper.BackingObject.Id}";
+        // No root query param: the shared folder is its own root, and
+        // SharedFolder falls back to the id when root is absent.
+        var path = wrapper.BackingObject is ElasticFolder ? $"/folder/{wrapper.BackingObject.Id}" : $"/view/{wrapper.BackingObject.Id}";
         var url = NavigationManager.ToAbsoluteUri(path).ToString();
         var displayName = wrapper.BackingObject is ElasticFileInfo file ? file.GetFileName() ?? wrapper.BackingObject.Name : wrapper.BackingObject.Name;
         try
