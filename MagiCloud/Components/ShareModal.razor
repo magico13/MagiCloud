@@ -18,34 +18,31 @@
             <CloseButton />
         </ModalHeader>
         <ModalBody>
-            <Div Margin="Margin.Is1.FromBottom" Class="form-check">
-                <input class="form-check-input" type="checkbox" @bind="_isPublic" @bind:after="OnPublicChanged" />
-                <label class="form-check-label">Public — anyone with the link can view</label>
-            </Div>
+            @* Nothing in here is written until the footer's Apply, so a stray
+               click cannot silently change who can see the item. *@
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="share-public" @bind="_isPublic" />
+                    <label class="form-check-label" for="share-public">
+                        Public — anyone with the link can view
+                    </label>
+                </div>
+                <Button Color="Color.Secondary" Size="Size.Small" Class="ms-auto" Clicked=CopyLink>
+                    <Icon Name="IconName.Link" /> Copy link
+                </Button>
+            </div>
             <Field>
                 <FieldLabel>Share with</FieldLabel>
-                <select class="form-select" @bind="_selectedUserId">
+                @* @key rebuilds the select after each pick so it falls back to the
+                   placeholder instead of still showing the user just added. *@
+                <select class="form-select" @key="_pickerKey" @bind="_selectedUserId" @bind:after=QueueShare>
                     <option value="">Choose a user…</option>
-                    @foreach (var user in _candidates)
+                    @foreach (var user in Candidates)
                     {
                         <option value="@user.Id">@user.Email</option>
                     }
                 </select>
             </Field>
-            <Div Margin="Margin.Is3.FromTop.Is1.FromBottom">
-                <Button Color="Color.Primary" Disabled="@string.IsNullOrWhiteSpace(_selectedUserId)" Clicked=GrantShare>
-                    Share
-                </Button>
-                <Button Color="Color.Secondary" Clicked=CopyLink Margin="Margin.Is0.FromStart.Is2">
-                    <Icon Name="IconName.Link" /> Copy link
-                </Button>
-                @if (Target is ElasticFolder)
-                {
-                    <Button Color="Color.Secondary" Clicked=ApplyToChildren>
-                        Apply to all files and subfolders
-                    </Button>
-                }
-            </Div>
 
             @if (_showCopyFallback)
             {
@@ -60,7 +57,7 @@
                 </Div>
             }
 
-            @if (_grants.Count > 0)
+            @if (Rows.Count > 0)
             {
                 <Heading Size="HeadingSize.Is6" Margin="Margin.Is4.FromTop.Is1.FromBottom">Shared with</Heading>
                 <Table>
@@ -71,13 +68,19 @@
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        @foreach (var (grant, granteeEmail) in _grants)
+                        @foreach (var row in Rows)
                         {
                             <TableRow>
-                                <TableRowCell>@granteeEmail</TableRowCell>
                                 <TableRowCell>
-                                    <Button Color="Color.Danger" Size="Size.Small" Clicked="@(() => Revoke(grant))">
-                                        Revoke
+                                    @row.Email
+                                    @if (!row.IsPersisted)
+                                    {
+                                        <span class="text-muted ms-2">(not shared yet)</span>
+                                    }
+                                </TableRowCell>
+                                <TableRowCell>
+                                    <Button Color="Color.Danger" Size="Size.Small" Clicked="@(() => RemoveRow(row))">
+                                        @(row.IsPersisted ? "Remove" : "Discard")
                                     </Button>
                                 </TableRowCell>
                             </TableRow>
@@ -85,9 +88,31 @@
                     </TableBody>
                 </Table>
             }
+            @* Outside the Rows block: revoking the only grantee empties the table,
+               and that is exactly when the warning matters most. *@
+            @if (_pendingRemovals.Count > 0)
+            {
+                <Paragraph Margin="Margin.Is3.FromTop.Is0.FromBottom" TextColor="TextColor.Muted">
+                    @RemovalSummary
+                </Paragraph>
+            }
         </ModalBody>
         <ModalFooter>
-            <Button Color="Color.Secondary" Clicked="@(() => _modal is not null ? _modal.Hide() : Task.CompletedTask)">Close</Button>
+            @if (HasPendingChanges)
+            {
+                <Button Color="Color.Primary" Clicked=Apply Margin="Margin.Is0.FromEnd">Apply</Button>
+            }
+            @if (Target is ElasticFolder)
+            {
+                <Button Color="Color.Secondary" Clicked=ApplyToChildren Margin="Margin.Is0.FromEnd">
+                    Apply to all files and subfolders
+                </Button>
+            }
+            @* Orange plus the label swap is the only warning that pending edits
+               are about to be thrown away; the header close and Escape cannot warn. *@
+            <Button Color="@(HasPendingChanges ? Color.Warning : Color.Secondary)" Clicked=CloseAsync>
+                @(HasPendingChanges ? "Cancel" : "Close")
+            </Button>
         </ModalFooter>
     </ModalContent>
 </Modal>
@@ -101,12 +126,52 @@
     private ElasticObject? Target { get; set; }
     private string DisplayName => Target is ElasticFileInfo file ? file.GetFileName() ?? string.Empty : Target?.Name ?? string.Empty;
     private string _ownerId = string.Empty;
-    private List<(string Id, string Email)> _candidates = new();
+    private List<(string Id, string Email)> _shareableUsers = new();
     private List<(ShareGrant Grant, string GranteeEmail)> _grants = new();
+    private readonly List<(string Id, string Email)> _pendingAdds = new();
+    private readonly List<(ShareGrant Grant, string GranteeEmail)> _pendingRemovals = new();
     private string? _selectedUserId;
     private bool _isPublic;
+    private bool _savedIsPublic;
     private bool _showCopyFallback;
     private string? _copyLinkUrl;
+
+    /// <summary>Bumped whenever the select's options change so Blazorise rebuilds it.</summary>
+    private int _pickerKey;
+
+    /// <summary>A row in the "Shared with" list, persisted or queued for sharing.</summary>
+    private sealed record ShareRow(string UserId, string Email, bool IsPersisted);
+
+    /// <summary>True while the checkbox disagrees with the persisted flag.</summary>
+    private bool HasPendingPublicChange => _isPublic != _savedIsPublic;
+
+    /// <summary>True while anything in the modal differs from what is stored.</summary>
+    private bool HasPendingChanges => HasPendingPublicChange || _pendingAdds.Count > 0 || _pendingRemovals.Count > 0;
+
+    /// <summary>Saved grantees minus the queued removals, then the queued additions.</summary>
+    private List<ShareRow> Rows
+    {
+        get
+        {
+            var rows = new List<ShareRow>();
+            foreach (var (grant, email) in _grants)
+            {
+                if (_pendingRemovals.Any(r => r.Grant.GranteeUserId == grant.GranteeUserId))
+                {
+                    continue;
+                }
+                rows.Add(new ShareRow(grant.GranteeUserId, email, true));
+            }
+            rows.AddRange(_pendingAdds.Select(u => new ShareRow(u.Id, u.Email, false)));
+            return rows;
+        }
+    }
+
+    private List<(string Id, string Email)> Candidates =>
+        _shareableUsers.Where(u => !Rows.Any(r => r.UserId == u.Id)).ToList();
+
+    private string RemovalSummary =>
+        $"{Counted(_pendingRemovals.Count, "person", "people")} will lose access when you apply.";
 
     public async Task OpenAsync(ElasticObject target, string ownerId)
     {
@@ -114,23 +179,150 @@
         _ownerId = ownerId;
         _selectedUserId = null;
         _showCopyFallback = false;
+        _copyLinkUrl = null;
         _isPublic = target.IsPublic;
+        _savedIsPublic = target.IsPublic;
+        _pendingAdds.Clear();
+        _pendingRemovals.Clear();
+        _shareableUsers = await ShareService.GetShareableUsersAsync(ownerId);
         _grants = await ShareService.GetGrantsAsync(target.Id);
-        var alreadyShared = _grants.Select(g => g.Grant.GranteeUserId).ToHashSet(StringComparer.Ordinal);
-        _candidates = (await ShareService.GetShareableUsersAsync(ownerId))
-            .Where(u => !alreadyShared.Contains(u.Id))
-            .ToList();
+        _pickerKey++;
         if (_modal is not null)
         {
             await _modal.Show();
         }
     }
 
-    private async Task OnPublicChanged()
+    /// <summary>Queues the picked user without writing anything yet.</summary>
+    private void QueueShare()
+    {
+        var userId = _selectedUserId;
+        _selectedUserId = null;
+        if (string.IsNullOrWhiteSpace(userId) || Rows.Any(r => r.UserId == userId))
+        {
+            return;
+        }
+        // Someone still queued for removal stays in the picker, so re-picking
+        // them withdraws the removal instead of stacking a redundant add.
+        var removal = _pendingRemovals.FirstOrDefault(r => r.Grant.GranteeUserId == userId);
+        if (removal.Grant is not null)
+        {
+            _pendingRemovals.Remove(removal);
+            _pickerKey++;
+            return;
+        }
+        var user = _shareableUsers.FirstOrDefault(u => u.Id == userId);
+        if (user.Id == userId)
+        {
+            _pendingAdds.Add(user);
+        }
+        _pickerKey++;
+    }
+
+    private void RemoveRow(ShareRow row)
+    {
+        if (!row.IsPersisted)
+        {
+            _pendingAdds.RemoveAll(u => u.Id == row.UserId);
+            return;
+        }
+        var match = _grants.FirstOrDefault(g => g.Grant.GranteeUserId == row.UserId);
+        if (match.Grant is not null && !_pendingRemovals.Any(r => r.Grant.GranteeUserId == row.UserId))
+        {
+            _pendingRemovals.Add(match);
+        }
+    }
+
+    /// <summary>
+    /// Writes the pending public flag, additions and removals. Returns false when the
+    /// public flag was rejected, in which case nothing else is written and the caller
+    /// should leave the modal as it was.
+    /// </summary>
+    private async Task<bool> CommitAsync()
+    {
+        if (Target is null)
+        {
+            return false;
+        }
+        if (HasPendingPublicChange && !await PersistPublicAsync())
+        {
+            return false;
+        }
+        if (_pendingRemovals.Count == 0 && _pendingAdds.Count == 0)
+        {
+            return true;
+        }
+
+        var owner = await UserManager.FindByIdAsync(_ownerId);
+        var ownerEmail = owner?.Email ?? string.Empty;
+        foreach (var (grant, _) in _pendingRemovals)
+        {
+            await ShareService.RevokeAsync(Target, grant.GranteeUserId);
+        }
+        foreach (var user in _pendingAdds)
+        {
+            await ShareService.GrantAsync(_ownerId, ownerEmail, Target, user.Id);
+        }
+        return true;
+    }
+
+    private async Task Apply()
+    {
+        if (!HasPendingChanges)
+        {
+            return;
+        }
+        var madePublic = _isPublic;
+        var publicChanged = HasPendingPublicChange;
+        var added = _pendingAdds.Count;
+        var removed = _pendingRemovals.Count;
+        if (!await CommitAsync())
+        {
+            return;
+        }
+        await ReloadAsync();
+        await OnVisibilityChanged.InvokeAsync();
+
+        var parts = new List<string>();
+        if (publicChanged)
+        {
+            parts.Add(madePublic ? "now public" : "no longer public");
+        }
+        if (added > 0)
+        {
+            parts.Add($"{Counted(added, "person", "people")} added");
+        }
+        if (removed > 0)
+        {
+            parts.Add($"{Counted(removed, "person", "people")} removed");
+        }
+        await ToastService.Success(null, $"Sharing updated: {string.Join(", ", parts)}.");
+    }
+
+    /// <summary>Re-reads the persisted state and drops everything that is now saved.</summary>
+    private async Task ReloadAsync()
     {
         if (Target is null)
         {
             return;
+        }
+        _grants = await ShareService.GetGrantsAsync(Target.Id);
+        _shareableUsers = await ShareService.GetShareableUsersAsync(_ownerId);
+        _pendingAdds.Clear();
+        _pendingRemovals.Clear();
+        _pickerKey++;
+    }
+
+    /// <summary>
+    /// Persists the public flag the checkbox is currently showing. Returns false when
+    /// the write was rejected, in which case the checkbox is rolled back so the UI
+    /// does not claim an access change that never happened.
+    /// </summary>
+    private async Task<bool> PersistPublicAsync()
+    {
+        if (Target is null)
+        {
+            return false;
         }
         var isPublic = _isPublic;
         if (Target is ElasticFileInfo file)
@@ -141,54 +333,29 @@
         else if (Target is ElasticFolder folder)
         {
             folder.IsPublic = isPublic;
-            await Folders.UpsertFolderAsync(_ownerId, folder);
-        }
-        await ToastService.Success(null, isPublic ? "Now public." : "No longer public.");
-        await OnVisibilityChanged.InvokeAsync();
-    }
-
-    private async Task GrantShare()
-    {
-        if (Target is null || string.IsNullOrWhiteSpace(_selectedUserId))
-        {
-            return;
-        }
-        var owner = await UserManager.FindByIdAsync(_ownerId);
-        var count = await ShareService.GrantAsync(_ownerId, owner?.Email ?? string.Empty, Target, _selectedUserId);
-        if (count > 0)
-        {
-            await ToastService.Success(null, "Shared.");
+            // A null id means the folder was rejected (name clash, no access to the
+            // parent, ...); put the in-memory copy back so nothing looks saved.
+            if (await Folders.UpsertFolderAsync(_ownerId, folder) is null)
+            {
+                folder.IsPublic = _savedIsPublic;
+                _isPublic = _savedIsPublic;
+                await ToastService.Warning(null, "Could not change who can view this folder.");
+                return false;
+            }
         }
         else
         {
-            await ToastService.Warning(null, "That user already has access.");
+            return false;
         }
-        var grantedUserId = _selectedUserId;
-        _selectedUserId = null;
-        _grants = await ShareService.GetGrantsAsync(Target.Id);
-        if (count > 0)
-        {
-            _candidates.RemoveAll(u => u.Id == grantedUserId);
-            await OnVisibilityChanged.InvokeAsync();
-        }
+
+        _savedIsPublic = isPublic;
+        return true;
     }
 
-    private async Task Revoke(ShareGrant grant)
-    {
-        if (Target is null)
-        {
-            return;
-        }
-        await ShareService.RevokeAsync(Target, grant.GranteeUserId);
-        await ToastService.Success(null, "Access revoked.");
-        _grants = await ShareService.GetGrantsAsync(Target.Id);
-        await OnVisibilityChanged.InvokeAsync();
-        if (!_candidates.Any(u => u.Id == grant.GranteeUserId))
-        {
-            var all = await ShareService.GetShareableUsersAsync(_ownerId);
-            _candidates = all.Where(u => !_grants.Any(g => g.Grant.GranteeUserId == u.Id)).ToList();
-        }
-    }
+    private Task CloseAsync() => _modal is not null ? _modal.Hide() : Task.CompletedTask;
+
+    private static string Counted(int count, string singular, string plural) =>
+        count == 1 ? $"1 {singular}" : $"{count} {plural}";
 
     private async Task CopyLink()
     {
@@ -234,8 +401,16 @@
         {
             return;
         }
+        // Children inherit the folder's flag and grantees, so settle anything still
+        // pending first; otherwise they would be synced to a state the owner never
+        // saved, or miss grantees that were only queued.
+        if (!await CommitAsync())
+        {
+            return;
+        }
         var owner = await UserManager.FindByIdAsync(_ownerId);
         await ShareService.SyncFolderChildrenAsync(_ownerId, owner?.Email ?? string.Empty, folder);
         await ToastService.Success(null, $"Applied to all files and subfolders in {folder.Name}.");
+        await ReloadAsync();
     }
 }
