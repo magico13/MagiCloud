@@ -154,7 +154,8 @@ builder.Services.AddSingleton<TextExtractionQueueWrapper>();
 builder.Services.AddSingleton<TextExtractionQueueStatusService>();
 builder.Services.AddHostedService<TextExtractionQueueBackgroundService>();
 
-builder.Services.AddSingleton<ChatAssistantCommandHandler>();
+// Scoped, not singleton: the handler resolves ShareService, which is scoped.
+builder.Services.AddScoped<ChatAssistantCommandHandler>();
 
 
 var app = builder.Build();

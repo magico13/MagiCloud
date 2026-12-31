@@ -20,6 +20,7 @@ public class ChatAssistantCommandHandler(
     TextExtractionQueueWrapper extractionQueue,
     TextExtractionQueueStatusService queueStatus,
     IDataManager dataManager,
+    ShareService shareService,
     IOptions<AssistantSettings> assistantSettings)
 {
     public static Dictionary<string, Function> AvailableFunctionDefinitions { get; } = new()
@@ -55,7 +56,7 @@ public class ChatAssistantCommandHandler(
         ["get_metadata"] = new()
         {
             Name = "get_metadata",
-            Description = "Gets the metadata of a document, such as owner, last modified, etc.",
+            Description = "Gets the metadata of a document, such as owner, last modified, and who it is shared with.",
             Parameters = new()
             {
                 Properties = new()
@@ -160,7 +161,7 @@ public class ChatAssistantCommandHandler(
         ["view_image"] = new()
         {
             Name = "view_image",
-            Description = "Shows the assistant an image file so it can describe or answer questions about its visual contents. Only works for image files. The image is attached to the next message.",
+            Description = "Shows the assistant an image file so it can describe or answer questions about its visual contents. Only works for image files. The image is attached to the next message and is displayed to the user in the chat, so don't embed it in your reply.",
             Parameters = new()
             {
                 Properties = new()
@@ -272,10 +273,13 @@ public class ChatAssistantCommandHandler(
             }, null);
         }
 
+        // The chat renders attached images for the user, so say so: otherwise
+        // the model tends to call view_image again, or to paste a duplicate
+        // ![image](/api/filecontent/...) link into its answer.
         return (new()
         {
             ["doc_id"] = doc.Id,
-            ["message"] = "Image attached."
+            ["message"] = "Image attached and already displayed to the user in the chat. Describe it; do not call view_image for this file again and do not repeat the image link in your reply."
         }, image);
     }
 
@@ -484,12 +488,32 @@ public class ChatAssistantCommandHandler(
         deserialized.Hash = null;
         deserialized.Name = deserialized.GetFileName();
 
-        var reserializedDoc = JsonSerializer.Serialize(deserialized);
-        return new()
+        // The public flag is an implementation detail the user manages through
+        // the share dialog; what's useful to the assistant is who has access,
+        // reported as shared_with below. Drop the flag rather than faking it.
+        var metadataNode = JsonSerializer.SerializeToNode(deserialized)?.AsObject();
+        metadataNode?.Remove(nameof(ElasticObject.IsPublic));
+        var metadata = metadataNode?.ToJsonString()
+            ?? JsonSerializer.Serialize(deserialized);
+        var result = new Dictionary<string, string>
         {
             ["doc_id"] = doc.Id,
-            ["metadata"] = reserializedDoc
+            ["metadata"] = metadata
         };
+
+        var grantees = await shareService.GetGrantsAsync(doc.Id);
+        if (grantees.Count > 0)
+        {
+            result["shared_with"] = string.Join(
+                ", ",
+                grantees.Select(g => g.GranteeEmail));
+        }
+        else
+        {
+            result["shared_with"] = "not shared with anyone";
+        }
+
+        return result;
     }
 
     private async Task<Dictionary<string, string>?> HandleProcessCommand(string userId, string arguments)

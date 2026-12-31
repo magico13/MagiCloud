@@ -133,12 +133,31 @@ video::-webkit-media-text-track-container {
 }
 
 /* Images embedded in assistant messages (markdown ![alt](/api/filecontent/{id}))
-   must fit the chat card instead of rendering at natural size. */
+   and images shown from the transcript must fit the chat card instead of
+   rendering at natural size. */
 .chat-card img {
     max-width: 100%;
     max-height: 60vh;
     height: auto;
     object-fit: contain;
+}
+
+/* The image an image chat is about, shown above the transcript so it's
+   visible before the user sends anything. It's the only place that image is
+   drawn; the transcript doesn't repeat it. */
+.chat-context-image {
+    margin-bottom: 1rem;
+    padding: 0.5rem;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.375rem;
+    text-align: center;
+}
+
+.chat-context-image-caption {
+    margin-top: 0.35rem;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color, #6c757d);
+    word-break: break-all;
 }
 
 .viewer-link:hover {

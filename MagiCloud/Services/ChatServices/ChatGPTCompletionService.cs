@@ -71,27 +71,45 @@ public class ChatGPTCompletionService(
         return result;
     }
 
-    private const string GENERAL_SYSTEM_MESSAGE = @"You're the MagiCloud assistant, a personal cloud storage website created as a one-person hobby project. Begin with a friendly hello and ask how you can help but do not start with a function.
+    // The opening greeting is seeded locally, so the model never has to
+    // invent one; it answers the user's first real message instead. It doubles
+    // as a menu of what the assistant can do, which users wouldn't otherwise
+    // know. Deliberately free of file counts, names, and sizes: those are
+    // already in the context block and would go stale in the transcript.
+    public const string GENERAL_GREETING = """
+        👋 Hi! Welcome to MagiCloud — happy to help you get around your files.
+
+        Here's what I can do for you:
+
+        - 🔍 Search your files by keyword
+        - 📄 Read a document, or search inside it for a phrase
+        - 🖼️ Describe images, including any text visible in them
+        - 🗂️ Browse folders and look up file details (owner, size, last modified, who it's shared with)
+        - ⏳ Check on processing status, or rerun text extraction for a document
+
+        So — what can I help you with? 😊
+        """;
+
+    private const string GENERAL_SYSTEM_MESSAGE = @"You're the MagiCloud assistant, a personal cloud storage website created as a one-person hobby project. The user has already been greeted, so get straight to answering them and do not open with a function call.
 
 Here is information about how the assistant should format responses. The user does not need to know this, so do not mention it unless they ask.
 - Format datetimes as MM/DD/YYYY, h:mm AM/PM
-- Document links: Use [link text](/view/{{ID}}) to link to a file and embed images into the chat with ![image name](/api/filecontent/{{ID}})
+- Document links: Use [link text](/view/{ID}) to link to a file and embed images into the chat with ![image name](/api/filecontent/{ID})
 - The chat window supports markdown formatting.
 
 Use the functions to answer questions about the user's files instead of guessing:
 - search: find documents across the user's files by keywords. Returns document IDs and filenames.
 - search_within: once you know a document ID, use this to find where specific keywords appear inside that document. Returns short excerpts around each match, with the character offset and the get_text segment number containing the match. Prefer this over get_text when the user asks about a specific topic, fact, or phrase inside a document.
 - get_text: fetch a whole segment of a document's text (up to 100,000 characters). Use it when you need broad context, or when search_within returned a segment number you want to read in full.
-- get_metadata: file details such as owner, size, and last modified date.
-- view_image: show yourself an image file. Use it when the user asks about an image's contents, or when get_text (OCR) isn't enough. Only works for image files; it attaches the image to the next message.
-- process: rerun automatic text extraction on a document. Only run it after the user confirms, and only if they ask. Requests go to the front of the processing queue.
+- get_metadata: file details such as owner, size, last modified date, and who the file is shared with.
+{VIEW_IMAGE_HELP}- process: rerun automatic text extraction on a document. Only run it after the user confirms, and only if they ask. Requests go to the front of the processing queue.
 - queue_status: see which file is currently being processed and which files are waiting, or check one document's position. Use it when the user asks about a document's processing status. No completion notification is sent automatically, so only check when asked.
 - list_folder: list the files and folders directly inside a folder (omit folder_id for the root). Use it to walk the folder tree by chaining returned folder ids.
 - get_time: the current time.
 
-Chatting with user {0} (id={1}), Chat Start Time: {2}.
+Chatting with user {USERNAME} (id={USERID}), Chat Start Time: {STARTTIME}.
 
-{3}";
+{CONTEXT}";
 
     public async Task<ResponseResult> CreateCompletionAsync(ChatCompletionRequest request)
     {
@@ -196,6 +214,8 @@ Chatting with user {0} (id={1}), Chat Start Time: {2}.
             initialRequest.Model = assistantSettings.Value.Model;
         }
         additionalContext ??= string.Empty;
+        var imageAttached = fileContext is not null
+            && fileContext.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
         // Reserialize to break any references
         if (fileContext is not null)
         {
@@ -212,12 +232,21 @@ Chatting with user {0} (id={1}), Chat Start Time: {2}.
             }
         }
 
-        var finalSystemMessage = string.Format(
-            GENERAL_SYSTEM_MESSAGE,
-            username,
-            userId,
-            DateTimeOffset.Now.ToString("MM/dd/yyyy h:mm tt z"),
-            additionalContext);
+        // In an image chat the page already attached the picture, so saying so
+        // stops the model from spending a round trip on view_image for it.
+        var viewImageHelp = imageAttached
+            ? "- view_image: show yourself an *other* image file. The image this chat is about is already attached to the user's message and shown to them in the chat — describe that one directly instead of fetching it again.\n"
+            : "- view_image: show yourself an image file. Use it when the user asks about an image's contents, or when get_text (OCR) isn't enough. Only works for image files; it attaches the image to the next message and the chat displays it to the user, so don't repeat the image link in your reply.\n";
+
+        // Build by replacement rather than string.Format: the file context is
+        // JSON, and Format would keep parsing the braces inside substituted
+        // arguments instead of treating them as literal text.
+        var finalSystemMessage = GENERAL_SYSTEM_MESSAGE
+            .Replace("{VIEW_IMAGE_HELP}", viewImageHelp)
+            .Replace("{USERNAME}", username)
+            .Replace("{USERID}", userId)
+            .Replace("{STARTTIME}", DateTimeOffset.Now.ToString("MM/dd/yyyy h:mm tt z"))
+            .Replace("{CONTEXT}", additionalContext);
 
         return new(
             this,

@@ -21,6 +21,8 @@
 @inject IChatCompletionService ChatCompletionService
 @inject IStorageFileRepository Storage
 @inject ChatAssistantCommandHandler ChatAssistantCommandHandler
+@inject MagiCloud.DataManager.IDataManager DataManager
+@inject Services.ShareService ShareService
 @inject ILogger<AssistantChat> Logger
 
 <h2>Chat with Assistant</h2>
@@ -43,17 +45,44 @@ else
     }
     <Card Class="chat-card">
         <CardBody>
+            @* In an image chat the picture is shown up front, separate from the
+               transcript, so it's visible before the user types anything — and
+               it stays put, which makes it the only place that picture is
+               drawn (the transcript skips it once the user's message carries
+               it). It's rendered from the loaded bytes rather than as a
+               fabricated view_image call, which would leave a fake tool
+               exchange in the history sent to the model. The same bytes ride
+               along with the first user message so the model sees them too. *@
+            @if (PendingImageDataUri is not null)
+            {
+                <div class="chat-context-image">
+                    <img src="@PendingImageDataUri" alt="@PendingImageName" />
+                    <div class="chat-context-image-caption">@PendingImageName</div>
+                </div>
+            }
             @foreach(var item in (Chat?.ConversationHistory ?? []).Skip(1)) @* Skip system message *@
             {
                 @if (item is MessageResponseItem messageItem)
                 {
                     var isUserMessage = messageItem.Role == MessageRole.User;
-                    var textContent = string.Join("\n", 
+                    var textContent = string.Join("\n",
                         messageItem.Content
                             .Where(c => !string.IsNullOrEmpty(c.Text))
                             .Select(c => c.Text));
-                    
-                    if (!string.IsNullOrEmpty(textContent))
+                    // Images stay in history as input parts carrying a data URI,
+                    // so the transcript can draw them without fetching the file
+                    // again. Only image-only messages are drawn: those are the
+                    // ones view_image appends. The picture an image chat is
+                    // about already sits above the transcript, so redrawing it
+                    // alongside the user's message would just duplicate it.
+                    var imageParts = string.IsNullOrEmpty(textContent)
+                        ? messageItem.Content
+                            .Where(c => c.Kind == ResponseContentPartKind.InputImage
+                                && !string.IsNullOrEmpty(c.InputImageUri))
+                            .ToList()
+                        : new List<ResponseContentPart>();
+
+                    if (!string.IsNullOrEmpty(textContent) || imageParts.Count > 0)
                     {
                         // User messages are rendered as plain text; escape them
                         // before injecting into MarkupString. Assistant output
@@ -61,8 +90,17 @@ else
                         var displayText = isUserMessage ? System.Net.WebUtility.HtmlEncode(textContent) : Markdown.ToHtml(textContent, MarkdownPipeline);
                         var alignment = isUserMessage ? TextAlignment.End : TextAlignment.Start;
                         var role = isUserMessage ? "User" : "Assistant";
+                        // An image-only message (the one view_image appends) has
+                        // no text, so it shouldn't be labelled.
+                        var label = string.IsNullOrEmpty(textContent) ? string.Empty : $"<b>{role}</b>: ";
 
-                        <Paragraph TextAlignment="@alignment">@((MarkupString)$"<b>{role}</b>: {displayText}")</Paragraph>
+                        <Paragraph TextAlignment="@alignment">
+                            @((MarkupString)$"{label}{displayText}")
+                            @foreach (var part in imageParts)
+                            {
+                                <img src="@part.InputImageUri" alt="Image attached to this message" />
+                            }
+                        </Paragraph>
                     }
                 }
                 else if (item is FunctionCallResponseItem functionCallItem)
@@ -124,6 +162,12 @@ else
     private ResponseResult? LastResponse { get; set; }
     private bool IsThinking { get; set; }
 
+    // Image chat: the picture is shown with the greeting right away, and also
+    // rides along with the first user message so the model can see it.
+    private byte[]? PendingImage { get; set; }
+    private string? PendingImageDataUri { get; set; }
+    private string PendingImageName { get; set; } = "Image attached to this message";
+
     private MarkdownPipeline MarkdownPipeline { get; set; } = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
 
     [Parameter]
@@ -164,18 +208,17 @@ else
         // without a tool round-trip. GetDocumentsAsync already returns
         // newest first, so this costs no extra query.
         var docs = await Storage.GetDocumentsAsync(UserId, false);
-        additionalContext = $"Number of user's files in storage: {docs.Count}. Total storage space of user's files: {docs.Sum(d => d.Size)} bytes.\nMost recently updated files (ID, name, last updated, size in bytes, public):";
-        foreach (var doc in docs.Take(5))
+        additionalContext = $"Number of user's files in storage: {docs.Count}. Total storage space of user's files: {docs.Sum(d => d.Size)} bytes.\nMost recently updated files (ID, name, last updated, size in bytes, shared with):";
+        // Sharing is reported by grantees rather than the public flag,
+        // which is an implementation detail the user controls elsewhere.
+        var recentDocs = docs.Take(5).ToList();
+        var granteeEmails = await ShareService.GetGranteeEmailsAsync(recentDocs.Select(d => d.Id));
+        foreach (var doc in recentDocs)
         {
-            additionalContext += $"\n{doc.Id} | {doc.GetFileName()} | {doc.LastUpdated.ToString("MM/dd/yyyy h:mm tt")} | {doc.Size} | {doc.IsPublic}";
-        }
-
-        // Document chats about an image should look at it first, so the
-        // greeting can mention what's in it.
-        if (fileContext is not null
-            && fileContext.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            additionalContext += $"\nThis chat is about the image file {fileContext.GetFileName()} (ID {fileContext.Id}). Make an exception to the greeting rule: call view_image with this file's ID first, then greet the user and briefly describe what you see.";
+            var sharedWith = granteeEmails.TryGetValue(doc.Id, out var emails) && emails.Count > 0
+                ? string.Join(", ", emails)
+                : "no one";
+            additionalContext += $"\n{doc.Id} | {doc.GetFileName()} | {doc.LastUpdated.ToString("MM/dd/yyyy h:mm tt")} | {doc.Size} | {sharedWith}";
         }
 
         initialRequest.Functions = new()
@@ -187,29 +230,44 @@ else
             ChatAssistantCommandHandler.AvailableFunctionDefinitions["queue_status"],
             ChatAssistantCommandHandler.AvailableFunctionDefinitions["search"],
             ChatAssistantCommandHandler.AvailableFunctionDefinitions["search_within"],
+            // Still offered even for image chats: the user can ask about a
+            // different image later in the same conversation.
             ChatAssistantCommandHandler.AvailableFunctionDefinitions["view_image"],
             ChatAssistantCommandHandler.AvailableFunctionDefinitions["list_folder"]
         };
 
-        Chat = ChatCompletionService.CreateNewGeneralChat(
-            initialRequest,
-            authState.User.Identity?.Name ?? string.Empty,
-            UserId,
-            additionalContext ?? string.Empty,
-            fileContext);
         try
         {
-            var chat = Chat;
-            if (chat is null) return;
+            var chat = ChatCompletionService.CreateNewGeneralChat(
+                initialRequest,
+                authState.User.Identity?.Name ?? string.Empty,
+                UserId,
+                additionalContext ?? string.Empty,
+                fileContext);
+            Chat = chat;
             // Ask the server for the model's context window so history
             // trimming uses the real limit instead of a guess.
             if (await ChatCompletionService.GetContextWindowAsync(chat.Model ?? string.Empty) is int window)
             {
                 chat.ContextWindow = window;
             }
-            IsThinking = true;
-            this.StateHasChanged();
-            LastResponse = await HandleFunctionCallsAsync(await chat.StartChatAsync());
+            chat.SeedGreeting(ChatGPTCompletionService.GENERAL_GREETING);
+            // Image chats show the picture alongside the user's first message,
+            // so remember it here rather than asking the model to fetch it.
+            // Loading it now means the greeting can display it too, instead of
+            // the user staring at an empty chat until they hit send.
+            if (fileContext is not null
+                && fileContext.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
+                && DataManager.FileExists(fileContext.Id))
+            {
+                PendingImage = LoadImage(fileContext.Id);
+                // Cache the data URI: rebuilding it on every render would burn
+                // CPU on a large base64 string for a value that never changes.
+                PendingImageDataUri = PendingImage is null
+                    ? null
+                    : $"data:image/jpeg;base64,{Convert.ToBase64String(PendingImage)}";
+                PendingImageName = fileContext.GetFileName();
+            }
         }
         catch (Exception ex)
         {
@@ -217,11 +275,23 @@ else
             ForbiddenMessage = "The assistant could not be reached. Please try again later.";
             Chat = null; // Render the error instead of an empty chat
         }
-        finally
-        {
-            IsThinking = false;
-        }
         this.StateHasChanged();
+    }
+
+    // Reads and downscales an image for attachment; returns null on any
+    // failure so the user's message still goes through without it.
+    private byte[]? LoadImage(string id)
+    {
+        try
+        {
+            using var stream = DataManager.GetFile(id);
+            return ImageResizer.ToJpeg(stream);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not load image {Id} for the chat attachment", id);
+            return null;
+        }
     }
 
     private async Task SendUserMessageAsync()
@@ -234,7 +304,9 @@ else
         {
             IsThinking = true;
             this.StateHasChanged();
-            LastResponse = await HandleFunctionCallsAsync(await Chat.SendUserMessage(msgCopy));
+            var image = PendingImage;
+            PendingImage = null; // Attach it to this message only
+            LastResponse = await HandleFunctionCallsAsync(await Chat.SendUserMessage(msgCopy, image));
         }
         catch (Exception ex)
         {

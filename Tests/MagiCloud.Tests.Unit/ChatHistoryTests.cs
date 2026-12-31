@@ -85,16 +85,28 @@ public class ChatHistoryTests
     }
 
     [Fact]
-    public async Task Stateless_StartChat_SendsSystemPlusEmptyUserMessage()
+    public async Task SeedGreeting_AddsAssistantTurnWithoutCallingTheModel()
     {
         var (chat, service) = NewChat(stateless: true);
 
-        await chat.StartChatAsync();
+        chat.SeedGreeting("Hello there");
+
+        service.Requests.Should().BeEmpty();
+        chat.ConversationHistory.Should().HaveCount(2); // system + greeting
+    }
+
+    [Fact]
+    public async Task Stateless_FirstUserMessage_SendsSystemGreetingAndUserMessage()
+    {
+        var (chat, service) = NewChat(stateless: true);
+
+        chat.SeedGreeting("Hello there");
+        await chat.SendUserMessage("What is the time?");
 
         var sent = service.Requests.Single().ConversationHistory;
-        sent.Should().HaveCount(2);
+        sent.Should().HaveCount(3); // system, greeting, user
         (sent[0] as MessageResponseItem)!.Role.Should().Be(MessageRole.System);
-        (sent[1] as MessageResponseItem)!.Role.Should().Be(MessageRole.User);
+        (sent[2] as MessageResponseItem)!.Role.Should().Be(MessageRole.User);
     }
 
     [Fact]
@@ -102,17 +114,34 @@ public class ChatHistoryTests
     {
         var (chat, service) = NewChat(stateless: true);
 
-        await chat.StartChatAsync();
+        chat.SeedGreeting("Hello there");
+        await chat.SendUserMessage("One");
         await chat.SendUserMessage("What is the time?");
 
         var second = service.Requests[1];
-        second.ConversationHistory.Should().HaveCount(4); // system, empty user, assistant, user
+        second.ConversationHistory.Should().HaveCount(5); // system, greeting, user, assistant, user
         second.ConversationHistory.Select(i => i.GetType().Name).Should()
             .ContainInOrder(
                 "InternalResponsesSystemMessage",
+                "InternalResponsesAssistantMessage",
                 "InternalResponsesUserMessage",
                 "InternalResponsesAssistantMessage",
                 "InternalResponsesUserMessage");
+    }
+
+    [Fact]
+    public async Task Stateless_UserMessageWithImage_SendsImagePartAlongsideText()
+    {
+        var (chat, service) = NewChat(stateless: true);
+
+        chat.SeedGreeting("Hello there");
+        await chat.SendUserMessage("What is this?", [1, 2, 3]);
+
+        var sent = service.Requests.Single().ConversationHistory;
+        var userMessage = (MessageResponseItem)sent[2];
+        userMessage.Role.Should().Be(MessageRole.User);
+        userMessage.Content.Should().Contain(part => part.Kind == ResponseContentPartKind.InputImage);
+        userMessage.Content.Should().Contain(part => part.Kind == ResponseContentPartKind.InputText && part.Text == "What is this?");
     }
 
     [Fact]
@@ -120,7 +149,8 @@ public class ChatHistoryTests
     {
         var (chat, service) = NewChat(stateless: true, returnFunctionCall: true);
 
-        await chat.StartChatAsync();
+        chat.SeedGreeting("Hello there");
+        await chat.SendUserMessage("What time is it?");
         await chat.SendFunctionResult("call_1", "get_time", "{\"time\":\"now\"}");
 
         var second = service.Requests[1];
@@ -130,12 +160,26 @@ public class ChatHistoryTests
     }
 
     [Fact]
+    public async Task Stateful_FirstMessage_CarriesSystemAndGreetingSinceThereIsNoResponseToChain()
+    {
+        var (chat, service) = NewChat(stateless: false);
+
+        chat.SeedGreeting("Hello there");
+        await chat.SendUserMessage("Hello");
+
+        var first = service.Requests.Single();
+        first.ConversationHistory.Should().HaveCount(3); // system, greeting, user
+        first.PreviousResponseId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Stateful_SubsequentMessages_SendOnlyNewMessageAndChainPreviousResponse()
     {
         var (chat, service) = NewChat(stateless: false);
 
-        await chat.StartChatAsync();
+        chat.SeedGreeting("Hello there");
         await chat.SendUserMessage("Hello");
+        await chat.SendUserMessage("Hello again");
 
         var second = service.Requests[1];
         second.ConversationHistory.Should().ContainSingle();
@@ -149,20 +193,16 @@ public class ChatHistoryTests
         var service = new FakeChatCompletionService(stateless: true) { InputTokenCount = 100_000 };
         var (chat, _) = NewChat(service);
 
-        await chat.StartChatAsync();       // history: system, empty user, assistant
+        chat.SeedGreeting("Hello there"); // history: system, greeting
         await chat.SendUserMessage("One"); // history: + user, assistant
         await chat.SendUserMessage("Two"); // 100k >= 80% of 120k -> trim oldest half
 
-        var third = service.Requests[2].ConversationHistory;
-        // Oldest half dropped: the empty user message and first assistant
-        // reply are gone; the newest turns remain.
-        third.Should().HaveCount(4);
-        ((MessageResponseItem)third[0]).Role.Should().Be(MessageRole.System);
-        third.Select(i => i.GetType().Name).Should().ContainInOrder(
-            "InternalResponsesSystemMessage",
-            "InternalResponsesUserMessage",
-            "InternalResponsesAssistantMessage",
-            "InternalResponsesUserMessage");
+        var second = service.Requests[1].ConversationHistory;
+        // Oldest half dropped: the greeting and first exchange are gone,
+        // leaving the system message plus the newest turns.
+        second.Should().HaveCount(3);
+        ((MessageResponseItem)second[0]).Role.Should().Be(MessageRole.System);
+        ((MessageResponseItem)second[^1]).Role.Should().Be(MessageRole.User);
     }
 
     [Fact]
@@ -171,11 +211,11 @@ public class ChatHistoryTests
         var service = new FakeChatCompletionService(stateless: true) { InputTokenCount = 50_000 };
         var (chat, _) = NewChat(service);
 
-        await chat.StartChatAsync();
+        chat.SeedGreeting("Hello there");
         await chat.SendUserMessage("One");
         await chat.SendUserMessage("Two");
 
-        service.Requests[2].ConversationHistory.Should().HaveCount(6);
+        service.Requests[1].ConversationHistory.Should().HaveCount(5);
     }
 
     [Fact]
@@ -192,11 +232,11 @@ public class ChatHistoryTests
             chat.ContextWindow = window;
         }
 
-        await chat.StartChatAsync();
+        chat.SeedGreeting("Hello there");
         await chat.SendUserMessage("One");
         await chat.SendUserMessage("Two"); // 900 >= 80% of 1000 -> trim
 
-        service.Requests[2].ConversationHistory.Should().HaveCount(4);
+        service.Requests[1].ConversationHistory.Should().HaveCount(3);
     }
 
     [Fact]
@@ -208,11 +248,13 @@ public class ChatHistoryTests
         };
         var (chat, _) = NewChat(service);
 
-        var response = await chat.StartChatAsync();
+        chat.SeedGreeting("Hello there");
+        var response = await chat.SendUserMessage("Hello");
 
         response.Should().NotBeNull();
         service.Requests.Should().HaveCount(2);
-        // Retry drops the oldest half: only system + the new empty user message
+        // Retry drops the oldest half: system, greeting, and the first user
+        // message collapse down to just system plus the newest user message
         service.Requests[1].ConversationHistory.Should().HaveCount(2);
         ((MessageResponseItem)service.Requests[1].ConversationHistory[0]).Role.Should().Be(MessageRole.System);
         ((MessageResponseItem)service.Requests[1].ConversationHistory[1]).Role.Should().Be(MessageRole.User);

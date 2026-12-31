@@ -33,6 +33,42 @@ public class ShareService(
             .ToList();
     }
 
+    /// <summary>
+    /// Grantee emails per item, for many items at once. Every requested item
+    /// appears in the result, with an empty list when it has no grants.
+    /// </summary>
+    public async Task<Dictionary<string, List<string>>> GetGranteeEmailsAsync(IEnumerable<string> itemIds)
+    {
+        var ids = itemIds as HashSet<string> ?? new HashSet<string>(itemIds);
+        var result = ids.ToDictionary(id => id, _ => new List<string>());
+        if (result.Count == 0)
+        {
+            return result;
+        }
+
+        var grants = await shares.GetGrantsForItemsAsync(ids);
+        if (grants.Count == 0)
+        {
+            return result;
+        }
+
+        var granteeIds = grants.Select(g => g.GranteeUserId).Distinct().ToList();
+        var emails = await userManager.Users
+            .AsNoTracking()
+            .Where(u => granteeIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.Email })
+            .ToDictionaryAsync(u => u.Id, u => u.Email ?? u.Id);
+
+        foreach (var grant in grants)
+        {
+            if (result.TryGetValue(grant.ItemId, out var emailsForItem))
+            {
+                emailsForItem.Add(emails.GetValueOrDefault(grant.GranteeUserId, grant.GranteeUserId));
+            }
+        }
+        return result;
+    }
+
     /// <summary>Current grants for an item, with each grantee's email resolved.</summary>
     public async Task<List<(ShareGrant Grant, string GranteeEmail)>> GetGrantsAsync(string itemId)
     {

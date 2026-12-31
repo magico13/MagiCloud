@@ -38,24 +38,39 @@ public class Chat
         ]));
     }
 
-    public async Task<ResponseResult> StartChatAsync()
+    // Seeds the opening assistant turn locally so the chat has something to
+    // show without spending a model round-trip (and a wall of improvised
+    // text) before the user has typed anything.
+    public void SeedGreeting(string greeting)
     {
-        var response = await SendUserMessage(string.Empty);
-        return response;
+        ConversationHistory.Add(ResponseItem.CreateAssistantMessageItem(greeting ?? string.Empty));
     }
 
-    public async Task<ResponseResult> SendUserMessage(string messageContent)
+    public Task<ResponseResult> SendUserMessage(string messageContent)
+        => SendUserMessage(messageContent, image: null);
+
+    // Attaches an image to the user's message when there is one, so the
+    // model can see the file the chat is about without a tool call.
+    public async Task<ResponseResult> SendUserMessage(string messageContent, byte[]? image)
     {
-        // Always add a user message item, even when empty (chat start): the
-        // server needs at least one non-system message to respond to.
-        var userMessage = ResponseItem.CreateUserMessageItem([
+        var parts = new List<ResponseContentPart>
+        {
             ResponseContentPart.CreateInputTextPart(messageContent ?? string.Empty)
-        ]);
+        };
+        if (image is not null)
+        {
+            parts.Add(ResponseContentPart.CreateInputImagePart(
+                BinaryData.FromBytes(image, "image/jpeg"),
+                ResponseImageDetailLevel.Low));
+        }
+        var userMessage = ResponseItem.CreateUserMessageItem(parts);
         ConversationHistory.Add(userMessage); // Keep for display
 
         // Stateless endpoints don't chain by previous response id, so
         // send the full history; stateful ones only need the new message.
-        var items = ChatService.IsStateless
+        // The first request on a stateful endpoint has no response id to
+        // chain from, so it carries the system message and greeting too.
+        var items = ChatService.IsStateless || LastResponseId is null
             ? HistoryForRequest()
             : new List<ResponseItem> { userMessage };
 
