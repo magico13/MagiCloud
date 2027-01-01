@@ -144,8 +144,11 @@ if (!string.IsNullOrWhiteSpace(assistantSettings.OpenAIKey)
         return new ResponsesClient(new NoAuthenticationPolicy(), options);
     });
     builder.Services.AddScoped<IChatCompletionService, ChatGPTCompletionService>();
-    builder.Services.AddScoped<ThemeService>();
 }
+
+// The theme toggle is part of the main layout, so it has to be registered
+// whether or not an assistant is configured.
+builder.Services.AddScoped<ThemeService>();
 
 // Add text extraction abilities
 builder.Services.AddSingleton<ExtractionHelper>();
