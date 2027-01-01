@@ -93,7 +93,10 @@ jobs:
   docker:
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    needs: build
+    # The images are the deployment, so the end-to-end tests gate them too: an
+    # upload that silently stores a truncated file is exactly the regression
+    # these tests exist for, and it would otherwise reach production anyway.
+    needs: [build, e2e]
     steps:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
