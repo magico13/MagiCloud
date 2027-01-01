@@ -30,11 +30,33 @@ public sealed class FilesPage(IPage page)
     /// <summary>Opens the New Folder dialog and creates <paramref name="name"/>.</summary>
     public async Task CreateFolderAsync(string name)
     {
-        await page.GetByRole(AriaRole.Button, new() { Name = "New Folder" }).ClickAsync();
         var dialog = Modal();
+        await OpenNewFolderDialogAsync(dialog);
         await dialog.GetByLabel("Folder Name").FillAsync(name);
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Create" }).ClickAsync();
         await ExpectRowAsync(name);
+    }
+
+    /// <summary>
+    /// Presses New Folder until the dialog is really open. The page is
+    /// prerendered before the Blazor circuit connects and a press raised in
+    /// that gap is dropped without any error, so one click is not enough on its
+    /// own. The button is only pressed while the dialog is closed, because once
+    /// it is open the dialog would swallow the next press.
+    /// </summary>
+    private async Task OpenNewFolderDialogAsync(ILocator dialog)
+    {
+        var newFolder = page.GetByRole(AriaRole.Button, new() { Name = "New Folder" });
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (await dialog.GetByLabel("Folder Name").CountAsync() == 0)
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new AssertionException("The New Folder dialog never opened.");
+            }
+            await newFolder.First.ClickAsync();
+            await page.WaitForTimeoutAsync(250);
+        }
     }
 
     /// <summary>
@@ -157,6 +179,12 @@ public sealed class AdminPage(IPage page)
     /// </summary>
     public async Task EnableEncryptionAsync()
     {
+        // Whatever the page logs on its way to failing is worth more than a
+        // bare timeout, so keep it for the message thrown at the end.
+        var browserMessages = new List<string>();
+        page.Console += (_, message) => browserMessages.Add($"[{message.Type}] {message.Text}");
+        page.PageError += (_, error) => browserMessages.Add(error);
+
         await page.GotoAsync("/admin");
         var card = page.Locator(".card").Filter(new() { HasText = "File Encryption" }).First;
         var generate = card.GetByRole(AriaRole.Button, new() { Name = "Generate first encryption key" });
@@ -172,10 +200,57 @@ public sealed class AdminPage(IPage page)
         await card.GetByText("Loading...").First
             .WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 60_000 });
 
-        if (await latest.CountAsync() == 0)
+        // The page is prerendered and the Blazor circuit only wires up its
+        // event handlers once it connects afterwards, so a press raised in that
+        // gap never reaches the server at all. Press, wait for the card to
+        // react, and press again while the button is still there.
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < deadline)
         {
-            await generate.First.ClickAsync();
+            if (await latest.CountAsync() > 0)
+            {
+                return;
+            }
+            if (await generate.CountAsync() > 0)
+            {
+                await generate.First.ClickAsync();
+            }
+            try
+            {
+                await latest.First.WaitForAsync(new() { Timeout = 5_000 });
+                return;
+            }
+            catch (TimeoutException)
+            {
+                // Nothing changed, so the press was dropped. Try once more.
+            }
         }
-        await latest.First.WaitForAsync(new() { Timeout = 60_000 });
+
+        throw new AssertionException(await DescribeFailureAsync(card, browserMessages));
+    }
+
+    /// <summary>
+    /// What the page actually showed when no key ever appeared, which is the
+    /// only way to tell a dropped press from a handler that failed.
+    /// </summary>
+    private async Task<string> DescribeFailureAsync(ILocator card, List<string> browserMessages)
+    {
+        string cardText;
+        try
+        {
+            cardText = (await card.InnerTextAsync()).Trim();
+        }
+        catch (PlaywrightException)
+        {
+            cardText = "<the card is gone>";
+        }
+
+        var messages = browserMessages.Count == 0
+            ? "none"
+            : string.Join(" | ", browserMessages.Take(10));
+        return "The encryption card never reported a key version after 60 seconds."
+            + $"{Environment.NewLine}Page: {page.Url}"
+            + $"{Environment.NewLine}Card: {cardText}"
+            + $"{Environment.NewLine}Browser: {messages}";
     }
 }

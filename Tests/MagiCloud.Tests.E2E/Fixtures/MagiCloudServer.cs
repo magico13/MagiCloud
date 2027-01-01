@@ -13,6 +13,7 @@ public sealed class MagiCloudServer : IAsyncDisposable
     private Process? _process;
     private string _dataDirectory = string.Empty;
     private readonly System.Text.StringBuilder _output = new();
+    private readonly object _outputLock = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     public string BaseUrl { get; private set; } = string.Empty;
@@ -21,7 +22,33 @@ public sealed class MagiCloudServer : IAsyncDisposable
     public int ProcessId => _process?.Id ?? 0;
 
     /// <summary>The app's log so far, for test diagnostics.</summary>
-    public string Log => _output.ToString();
+    public string Log
+    {
+        get
+        {
+            lock (_outputLock)
+            {
+                return _output.ToString();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Appends one line of app output. stdout and stderr are drained on separate
+    /// threads, and a StringBuilder is not safe to append from both — a line
+    /// lost here is a clue lost in the log a failure is diagnosed from.
+    /// </summary>
+    private void AppendLine(string? line)
+    {
+        if (line is null)
+        {
+            return;
+        }
+        lock (_outputLock)
+        {
+            _output.AppendLine(line);
+        }
+    }
 
     /// <summary>The last <paramref name="lines"/> lines of the app's log.</summary>
     public string LogTail(int lines)
@@ -98,18 +125,9 @@ public sealed class MagiCloudServer : IAsyncDisposable
         // silently swallowed by the test runner.
         _process.OutputDataReceived += (_, e) =>
         {
-            if (e.Data is not null)
-            {
-                _output.AppendLine(e.Data);
-            }
+            AppendLine(e.Data);
         };
-        _process.ErrorDataReceived += (_, e) =>
-        {
-            if (e.Data is not null)
-            {
-                _output.AppendLine(e.Data);
-            }
-        };
+        _process.ErrorDataReceived += (_, e) => AppendLine(e.Data);
         if (!_process.Start())
         {
             throw new InvalidOperationException("Could not start the MagiCloud process.");
