@@ -78,5 +78,37 @@ healthy once `/api/` shows both `MagiCloud` and `Storage` operational.
 ## Tests
 
 ```sh
-dotnet test MagiCloud.slnx
+dotnet test MagiCloud.slnx --filter "FullyQualifiedName!~MagiCloud.Tests.E2E"
 ```
+
+### End-to-end tests
+
+`Tests/MagiCloud.Tests.E2E` starts the real app as a child process against
+throwaway SQLite databases in a temp directory, then drives it through a browser:
+registering a user, confirming the email, signing in, generating an encryption
+key, creating folders, uploading files and sharing them. It treats MagiCloud as a
+black box — there is no project reference on the app — so build it first:
+
+```sh
+dotnet build MagiCloud/MagiCloud.csproj
+
+# First run only: downloads the browser that gets driven.
+pwsh Tests/MagiCloud.Tests.E2E/bin/Debug/net10.0/playwright.ps1 install chromium
+
+dotnet test Tests/MagiCloud.Tests.E2E
+```
+
+Without PowerShell, the node driver that ships inside the Playwright package
+does the same thing — run `cli.js` from
+`Tests/MagiCloud.Tests.E2E/bin/Debug/net10.0/.playwright/package` with the
+`node` binary from the matching `.playwright/node/<platform>` folder.
+
+Set `MAGICLOUD_E2E_WATCH=1` to run with a visible browser at a readable pace,
+which is the quickest way to see what the suite is clicking.
+
+The app runs in the `Development` environment on a free port; outside
+`Development` it does not serve static web assets, so no page would be
+interactive. No SendGrid key is configured, which makes the Identity UI print
+the confirmation link instead of sending mail. Set `MAGICLOUD_E2E_KEEP_DATA=1`
+to keep the app's data directory (and its `app.log`) afterwards, which is the
+quickest way to see what an upload actually stored.

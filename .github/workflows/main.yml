@@ -25,7 +25,9 @@ jobs:
     - name: Build
       run: dotnet build --no-restore
     - name: Test
-      run: dotnet test --no-build --verbosity normal
+      # The e2e project drives a real browser against a real app instance and
+      # runs in its own job below, so it is filtered out of this unit-test run.
+      run: dotnet test --no-build --verbosity normal --filter "FullyQualifiedName!~MagiCloud.Tests.E2E"
 
     # Publish MagiCloud
     - name: Publish MagiCloud
@@ -47,10 +49,54 @@ jobs:
         path: ./publish-goggles
         retention-days: 7
 
+  # End-to-end UI tests: they start the real app against throwaway databases
+  # and drive it through a browser, which is the only way to catch a regression
+  # that the unit tests cannot see (an upload that reports success while storing
+  # a truncated file, for instance).
+  e2e:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: '10.x'
+    - name: Restore dependencies
+      run: dotnet restore
+    - name: Build
+      # The e2e project has no project reference on the app: it treats MagiCloud
+      # as a black box and runs the built assembly, so the app has to be built
+      # before the tests start it.
+      run: dotnet build --no-restore
+    - name: Install Playwright browsers
+      # Playwright ships its CLI inside the NuGet package and the runners ship
+      # node, so there is nothing extra to install beyond the browser itself.
+      run: node Tests/MagiCloud.Tests.E2E/bin/Debug/net10.0/.playwright/package/cli.js install --with-deps chromium
+    - name: Test
+      env:
+        # Keeps the app's throwaway data directory, its log included, so a
+        # failure can be inspected from the artifact rather than guessed at.
+        MAGICLOUD_E2E_KEEP_DATA: 1
+      run: dotnet test Tests/MagiCloud.Tests.E2E/MagiCloud.Tests.E2E.csproj --no-build --verbosity normal
+    - name: Upload failure artifacts
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: e2e-failures
+        path: /tmp/magicloud-e2e-*/app.log
+        retention-days: 7
+        if-no-files-found: ignore
+
   docker:
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    needs: build
+    # The images are the deployment, so the end-to-end tests gate them too: an
+    # upload that silently stores a truncated file is exactly the regression
+    # these tests exist for, and it would otherwise reach production anyway.
+    needs: [build, e2e]
     steps:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
